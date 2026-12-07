@@ -47,15 +47,22 @@ def serve_archive(local_ip, robot_ip, name, data):
             self.request.settimeout(2)
             super().setup()
 
-        def do_GET(self):
+        def send_archive_headers(self):
             if self.path != path:
                 self.send_error(404)
-                return
+                return False
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            self.wfile.write(data)
+            return True
+
+        def do_HEAD(self):
+            self.send_archive_headers()
+
+        def do_GET(self):
+            if self.send_archive_headers():
+                self.wfile.write(data)
 
         def log_message(self, _format, *_args):
             pass

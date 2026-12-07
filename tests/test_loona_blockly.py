@@ -4,7 +4,7 @@ from collections import deque
 from io import BytesIO
 import json
 import unittest
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 from loona_robot import protocol
@@ -35,6 +35,9 @@ class BlocklyRobot:
         if kind == 3:
             self.mode = 20000
             self.url = json.loads(body[4:])["url"]
+            with urlopen(Request(self.url, method="HEAD"), timeout=2) as response:
+                self.archive_headers = response.headers
+                self.head_body = response.read()
             with urlopen(self.url, timeout=2) as archive:
                 self.download = archive.read()
             self.replies.extend([
@@ -82,6 +85,9 @@ class BlocklyTest(unittest.TestCase):
         self.assertEqual([cmd for cmd, _ in robot.frames],
                          [protocol.PROGRAM_GAME_MODE, protocol.PROGRAM_GAME_MODE, protocol.COMM_CURRENT_MODE])
         self.assertIn("3abecddf09b3d95a16eaf29264da03ec8502ce87.zip", robot.url)
+        self.assertEqual(robot.head_body, b"")
+        self.assertEqual(robot.archive_headers.get_content_type(), "application/zip")
+        self.assertEqual(int(robot.archive_headers["Content-Length"]), len(robot.download))
         with ZipFile(BytesIO(robot.download)) as archive:
             self.assertEqual(archive.namelist(), ["graphical.py"])
             self.assertIn(b"module_obj.execute_ear_status(0,0)", archive.read("graphical.py"))
