@@ -100,16 +100,9 @@ def verify_device(host, fingerprint, profile):
 def native_pilot(config_file, config, host, pin):
     from loona_native_lan import Reader
     from loona_pilot_panel import Pilot
-    from loona_status import configured_profile, prepare_connection
+    from loona_status import configured_profile, configured_tls, prepare_connection
 
-    fields = {"ca", "client_cert", "client_key"}
-    values = config.get("tls")
-    if not isinstance(values, dict) or set(values) != fields:
-        raise ValueError("Set ca, client_cert and client_key in the [tls] section.")
-    if any(not isinstance(value, str) or not value.strip() for value in values.values()):
-        raise ValueError("TLS settings must be local file paths.")
-    directory = config_file.resolve().parent
-    tls = {key: directory / Path(os.path.expandvars(value)).expanduser() for key, value in values.items()}
+    tls = configured_tls(config_file, config)
     profile = configured_profile(config_file.resolve(), config)
     prepare_connection(host, pin, profile, **tls)
     return Pilot(host, profile=profile, reader_factory=partial(Reader, fingerprint=pin, tls=tls))

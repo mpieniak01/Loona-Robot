@@ -84,22 +84,22 @@ class StatusTest(unittest.TestCase):
 
     def test_check_config_loads_tls_identity_without_opening_a_connection(self):
         _, factory, connect, context = self.transport(b"")
-        folder = Path(self.enterContext(TemporaryDirectory()))
+        folder = Path(self.enterContext(TemporaryDirectory())).resolve()
         config = folder / "loona.local.toml"
         config.write_text(
             f'host = "192.0.2.10"\ncertificate_sha256 = "{FINGERPRINT}"\n'
-            '[account]\nuser_id = 123\nhost = "account.example"\nguide = 50\n',
+            '[account]\nuser_id = 123\nhost = "account.example"\nguide = 50\n'
+            '[tls]\nca = "ca.pem"\nclient_cert = "client.pem"\nclient_key = "client.key"\n',
             encoding="utf-8",
         )
         output = io.StringIO()
         with redirect_stdout(output):
-            result = loona_status.main([
-                "--config", str(config), "--ca", "ca.pem", "--client-cert", "client.pem",
-                "--client-key", "client.key", "--check-config",
-            ])
+            result = loona_status.main(["--config", str(config), "--check-config"])
         self.assertEqual(result, 0)
-        factory.assert_called_once_with(cafile="ca.pem")
-        context.load_cert_chain.assert_called_once_with(certfile="client.pem", keyfile="client.key")
+        factory.assert_called_once_with(cafile=str(folder / "ca.pem"))
+        context.load_cert_chain.assert_called_once_with(
+            certfile=str(folder / "client.pem"), keyfile=str(folder / "client.key")
+        )
         connect.assert_not_called()
         self.assertIn("Local configuration passed.", output.getvalue())
         self.assertNotIn("account.example", output.getvalue())

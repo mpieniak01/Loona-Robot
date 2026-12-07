@@ -148,12 +148,23 @@ def configured_profile(config_file, config):
     return load_profile(path)
 
 
+def configured_tls(config_file, config):
+    fields = ("ca", "client_cert", "client_key")
+    values = config.get("tls")
+    if not isinstance(values, dict) or set(values) != set(fields):
+        raise StatusError("Set ca, client_cert and client_key in the [tls] section.")
+    if any(not isinstance(value, str) or not value.strip() for value in values.values()):
+        raise StatusError("TLS settings must be local file paths.")
+    directory = config_file.resolve().parent
+    return {key: directory / Path(os.path.expandvars(values[key])).expanduser() for key in fields}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("loona.local.toml"))
-    parser.add_argument("--ca", type=Path, required=True, help="Trusted device CA in PEM format")
-    parser.add_argument("--client-cert", type=Path, required=True, help="Authorized client certificate in PEM format")
-    parser.add_argument("--client-key", type=Path, required=True, help="Local key for the authorized certificate")
+    parser.add_argument("--ca", type=Path, help="Trusted device CA in PEM format")
+    parser.add_argument("--client-cert", type=Path, help="Authorized client certificate in PEM format")
+    parser.add_argument("--client-key", type=Path, help="Local key for the authorized certificate")
     parser.add_argument("--check-config", action="store_true", help="Validate local settings without connecting")
     args = parser.parse_args(argv)
     try:
@@ -163,6 +174,10 @@ def main(argv=None):
             raise StatusError("Set host and certificate_sha256 in the local configuration.")
         profile = configured_profile(args.config, config)
         tls_files = {"ca": args.ca, "client_cert": args.client_cert, "client_key": args.client_key}
+        if all(value is None for value in tls_files.values()):
+            tls_files = configured_tls(args.config, config)
+        elif any(value is None for value in tls_files.values()):
+            raise StatusError("Supply all three TLS flags or use the [tls] section.")
         if args.check_config:
             prepare_connection(host, pin, profile, **tls_files)
             print("Local configuration passed. Robot acceptance is checked during a live status read.")

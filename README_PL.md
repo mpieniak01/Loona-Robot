@@ -125,15 +125,14 @@ Odczyt stanu odpytywany poza sesją pilota nie przełącza robota na sterowanie.
 
 Aby użyć własnego klienta w panelu WWW, dodaj do `loona.local.toml` sekcję `[tls]` z lokalnymi ścieżkami `ca`, `client_cert` i `client_key`. Użyj zapisanego profilu konta i sprawdzonego odcisku robota. Uruchom panel i wybierz **Odczytaj stan** przed otwarciem pilota. Stan, sterowanie i media są pod tymi samymi ścieżkami `/api/v1`.
 
-Poniższe polecenie ogranicza sesję do odczytu stanu.
-
-`loona_status` używa biblioteki standardowej Pythona. Odczytuje baterię, firmware i tryb bez uruchamiania pilota. Potrzebuje zapisanego profilu konta i zweryfikowanego odcisku robota w `loona.local.toml`, zaufanego CA urządzenia oraz certyfikatu klienta z kluczem dla Twojej instalacji.
+W [przykładowej konfiguracji](loona.example.toml) pliki TLS są w `%LOCALAPPDATA%/LoonaRobot/tls`, a `loona.local.toml` zawiera ich ścieżki. `ca` wskazuje zaufany CA robota, `client_cert` publiczny certyfikat klienta, a `client_key` odpowiadający mu klucz prywatny dopuszczony do użycia w danej instalacji. `certificate_sha256` to odcisk certyfikatu serwera robota.
 
 ```powershell
-py -3.13 -m loona_status --ca SCIEZKA_CA --client-cert SCIEZKA_CERTYFIKATU --client-key SCIEZKA_KLUCZA
+py -3.13 -m loona_status --check-config
+py -3.13 -m loona_status
 ```
 
-Dodaj `--check-config`, aby sprawdzić lokalny profil i pliki TLS bez połączenia. Natywne połączenie pozostaje do sprawdzenia na fizycznej Loonie z akceptowanym certyfikatem klienta.
+Oba polecenia korzystają z tej samej konfiguracji co panel. Pierwsze sprawdza profil i pliki TLS bez połączenia. Drugie odczytuje baterię, firmware i tryb bez uruchamiania pilota. Akceptację certyfikatu klienta potwierdza dopiero połączenie z Looną.
 
 ## Kontrola przed wydaniem
 

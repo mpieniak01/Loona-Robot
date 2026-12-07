@@ -122,15 +122,14 @@ Invoke-RestMethod "$loonaApi/status"
 
 To use the native connection in the web panel, add a `[tls]` section to `loona.local.toml` with local file paths for `ca`, `client_cert` and `client_key`. Use the saved account profile and verified robot fingerprint. Start the panel normally and select **Read status** before opening the pilot. The same `/api/v1` endpoints serve status, controls and media.
 
-The standalone command below limits the session to reading status.
-
-`loona_status` uses the Python standard library. It reads the battery, firmware and operating mode without opening the pilot. Use your saved account profile and verified device fingerprint in `loona.local.toml`, a trusted device CA, and a client certificate and key authorized for your installation.
+Use the [example configuration](loona.example.toml) to keep TLS files in `%LOCALAPPDATA%/LoonaRobot/tls` and reference them from `loona.local.toml`. `ca` is the trusted device CA, `client_cert` is the public client certificate, and `client_key` is its matching private key, authorized for the installation. `certificate_sha256` identifies the robot's server certificate.
 
 ```powershell
-py -3.13 -m loona_status --ca PATH_TO_CA --client-cert PATH_TO_CERT --client-key PATH_TO_KEY
+py -3.13 -m loona_status --check-config
+py -3.13 -m loona_status
 ```
 
-Add `--check-config` to validate the local profile and TLS files without connecting. The native connection remains to be verified on a physical Loona using a client identity accepted by the robot.
+Both commands use the same local configuration as the web panel. The first checks the profile and TLS files offline. The second reads battery, firmware and mode without opening the pilot. Acceptance of the client certificate is verified only during a live connection.
 
 ## Pre-release checks
 

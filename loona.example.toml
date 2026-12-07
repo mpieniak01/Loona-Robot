@@ -6,8 +6,8 @@ certificate_sha256 = ""
 # profile = "%LOCALAPPDATA%/LoonaRobot/account.json"
 # sdk_dir = "%LOCALAPPDATA%/LoonaRobot/project_loona-8539e662"
 
-# Optional native connection with an existing account profile and local TLS identity.
+# Native connection. Use a trusted device CA and your authorized client identity.
 # [tls]
-# ca = "ca.pem"
-# client_cert = "client.pem"
-# client_key = "client.key"
+# ca = "%LOCALAPPDATA%/LoonaRobot/tls/ca.pem"
+# client_cert = "%LOCALAPPDATA%/LoonaRobot/tls/client.pem"
+# client_key = "%LOCALAPPDATA%/LoonaRobot/tls/client.key"
