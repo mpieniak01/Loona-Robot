@@ -118,6 +118,16 @@ Invoke-RestMethod "$loonaApi/operations/$($read.id)"
 Invoke-RestMethod "$loonaApi/status"
 ```
 
+### Standalone status client
+
+`loona_status` uses the Python standard library. It reads the battery, firmware and operating mode without opening the pilot. Use your saved account profile and verified device fingerprint in `loona.local.toml`, a trusted device CA, and a client certificate and key authorized for your installation.
+
+```powershell
+py -3.13 -m loona_status --ca PATH_TO_CA --client-cert PATH_TO_CERT --client-key PATH_TO_KEY
+```
+
+Add `--check-config` to validate the local profile and TLS files without connecting. The status client has been tested with a simulated device. The device test requires a client identity accepted by the robot. The web pilot currently uses the separate `project_loona` setup above.
+
 ## Pre-release checks
 
 ```powershell

@@ -121,6 +121,16 @@ Invoke-RestMethod "$loonaApi/status"
 
 Odczyt stanu odpytywany poza sesją pilota nie przełącza robota na sterowanie. Przy ruchu pole `operator_ready` wymaga jawnego potwierdzenia. STOP zachowuje aktywną sesję. Zwolnienie pilota to oddzielne polecenie i może przywrócić autonomię robota. Wartości `moving` i `stop_sent` w polu `drive_state` opisują wysłane komendy. Fizyczny efekt ocenia operator.
 
+### Samodzielny klient odczytu stanu
+
+`loona_status` używa biblioteki standardowej Pythona. Odczytuje baterię, firmware i tryb bez uruchamiania pilota. Potrzebuje zapisanego profilu konta i zweryfikowanego odcisku robota w `loona.local.toml`, zaufanego CA urządzenia oraz certyfikatu klienta z kluczem dla Twojej instalacji.
+
+```powershell
+py -3.13 -m loona_status --ca SCIEZKA_CA --client-cert SCIEZKA_CERTYFIKATU --client-key SCIEZKA_KLUCZA
+```
+
+Dodaj `--check-config`, aby sprawdzić lokalny profil i pliki TLS bez połączenia. Klient odczytu przeszedł testy z symulowanym urządzeniem. Próba z robotem wymaga zaakceptowanej przez niego tożsamości klienta. Panel WWW korzysta obecnie z osobno przygotowanego `project_loona` według instrukcji powyżej.
+
 ## Kontrola przed wydaniem
 
 ```powershell
