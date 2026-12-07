@@ -11,10 +11,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from loona_robot.controller import BRIGHTNESS_MAX, BRIGHTNESS_MIN, HEAD_ACTIONS, POSE_AXES, PRESET_ACTIONS
 from loona_robot.setup import SetupError, verify_host
+from loona_robot.transport import PILOT_POSE
 from .schemas import (
-    Action, BrowserSignal, Capabilities, Configuration, DeviceAddress, EventPage, MediaEvent, MediaStatus,
-    Movement, Note, Operation, PilotHeartbeat, Problem, SetupInfo, SetupInput, Show, Status,
+    Action, Brightness, BrowserSignal, Capabilities, Configuration, DeviceAddress, EventPage, MediaEvent, MediaStatus,
+    Movement, Note, Operation, PilotHeartbeat, Pose, Problem, SetupInfo, SetupInput, Show, Status,
 )
 
 API = "/api/v1"
@@ -181,10 +183,13 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
 
     @router.get("/capabilities", response_model=Capabilities, tags=["Stan"])
     def get_capabilities():
-        """Dostępne kierunki, gotowe akcje, warianty pokazu i rodzaje mediów."""
+        """Dostępne kierunki, akcje, warianty pokazu i rodzaje mediów."""
         return {"movements": list(MOVEMENT_COMMANDS),
-                "actions": [{"id": "make-a-face", "label": "Zrób minę"},
-                            {"id": "shy", "label": "Zawstydzenie"}],
+                "actions": [{"id": name, "label": spec[1]}
+                            for name, spec in (PRESET_ACTIONS | HEAD_ACTIONS).items()],
+                "pose": {axis: {"min": minimum, "max": maximum, "home": PILOT_POSE[fields[0]]}
+                         for axis, (fields, minimum, maximum, _) in POSE_AXES.items()},
+                "brightness": {"min": BRIGHTNESS_MIN, "max": BRIGHTNESS_MAX},
                 "shows": [101, 201, 301, 401],
                 "media": {"video": True, "listen": True, "talk": True}}
 
@@ -210,8 +215,19 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
 
     @router.post("/actions", **COMMAND, tags=["Pilot"])
     def action(body: Action, response: Response):
-        """Zleć wstanie lub wykonanie gotowej akcji."""
+        """Zleć wstanie, ruch głowy lub wykonanie gotowej akcji."""
         return submit(body.action, response, observed_ready=body.operator_ready)
+
+    @router.post("/brightness", **COMMAND, tags=["Pilot"])
+    def brightness(body: Brightness, response: Response):
+        """Ustaw jasność ekranu i sprawdź wartość odczytaną z Loony."""
+        return submit("brightness", response, level=body.level)
+
+    @router.post("/pose", **COMMAND, tags=["Pilot"])
+    def pose(body: Pose, response: Response):
+        """Ustaw głowę lub jedno ucho, wysyłając ramkę z zerową prędkością kół."""
+        return submit("pose", response, axis=body.axis, position=body.position,
+                      observed_ready=body.operator_ready)
 
     @router.post("/shows", **COMMAND, tags=["Pilot"])
     def show(body: Show, response: Response):

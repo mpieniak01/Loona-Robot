@@ -158,6 +158,8 @@ class ApiContractTest(unittest.TestCase):
             "/pilot": ("post", "delete"),
             "/movements": ("post",),
             "/actions": ("post",),
+            "/brightness": ("post",),
+            "/pose": ("post",),
             "/shows": ("post",),
             "/stop": ("post",),
             "/operations/{id}": ("get",),
@@ -175,7 +177,9 @@ class ApiContractTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(set(capabilities["movements"]), {"forward", "backward", "left", "right"})
         self.assertEqual({action["id"] for action in capabilities["actions"]},
-                         {"make-a-face", "shy"})
+                         {"make-a-face", "shy", "raise-head", "lower-head"})
+        self.assertEqual(capabilities["pose"]["head"], {"min": 100, "max": 1300, "home": 400})
+        self.assertEqual(capabilities["brightness"], {"min": 10, "max": 100})
         self.assertEqual(capabilities["shows"], [101, 201, 301, 401])
         self.assertEqual(capabilities["media"], {"video": True, "listen": True, "talk": True})
         self.assertEqual(self.pilot.calls, [])
@@ -186,6 +190,10 @@ class ApiContractTest(unittest.TestCase):
             ("POST", "/pilot", None, "open"),
             ("POST", "/movements", {"direction": "left", "operator_ready": True},
              "opposite-turn-stop"),
+            ("POST", "/actions", {"action": "raise-head", "operator_ready": True}, "raise-head"),
+            ("POST", "/actions", {"action": "lower-head", "operator_ready": True}, "lower-head"),
+            ("POST", "/pose", {"axis": "left-ear", "position": 1500, "operator_ready": True}, "pose"),
+            ("POST", "/brightness", {"level": 46}, "brightness"),
             ("POST", "/stop", None, "stop"),
             ("DELETE", "/pilot", None, "close"),
         )
@@ -198,7 +206,7 @@ class ApiContractTest(unittest.TestCase):
                 location = ROOT + "/operations/" + accepted["id"]
                 self.assertEqual(headers["Location"], location)
                 self.assertEqual(self.pilot.calls[-1][0], action)
-                if data:
+                if data and "operator_ready" in data:
                     self.assertIs(self.pilot.calls[-1][1]["observed_ready"], True)
                 code, _, operation = self.request("GET", location)
                 self.assertEqual(code, 200)

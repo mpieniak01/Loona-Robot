@@ -24,6 +24,10 @@ theme.addEventListener("change", () => {
 });
 
 const ready = byId("operator-ready");
+const poseControls = byId("pose-controls");
+const brightness = byId("brightness");
+const brightnessOutput = byId("brightness-control").querySelector("output");
+const poseInputs = [...poseControls.querySelectorAll("input")];
 const player = byId("media-player");
 const note = byId("note");
 const axes = [...document.querySelectorAll("[data-direction]")];
@@ -194,11 +198,28 @@ function render() {
   for (const button of byId("presets").querySelectorAll("button")) {
     button.disabled = !actualPilot || !checked || !!busy || folded;
   }
+  byId("brightness-control").hidden = !capabilities?.brightness;
+  const level = state?.readings?.brightness;
+  brightness.disabled = !actualPilot || !!busy || level == null;
+  if (level != null && brightness.dataset.reading !== String(level)) {
+    brightness.dataset.reading = brightness.value = String(level);
+    brightnessOutput.value = brightness.value;
+  }
+  poseControls.hidden = !capabilities?.pose;
+  poseControls.disabled = !actualPilot || !checked || !!busy || folded;
+  for (const input of poseInputs) {
+    const axis = input.dataset.poseAxis;
+    const target = state?.pose?.[axis] ?? capabilities?.pose?.[axis]?.home;
+    if (target !== undefined && String(target) !== input.dataset.sent) {
+      input.dataset.sent = input.value = String(target);
+      input.parentElement.querySelector("output").value = input.value;
+    }
+  }
   byId("stand").hidden = !actualPilot || !folded;
   byId("stand").disabled = !actualPilot || !folded || !checked || !!busy;
   byId("show-number").disabled = !idle || !capabilities?.shows?.length;
-  byId("show-start").disabled = needsSetup || !idle || !checked || !!busy || !capabilities?.shows?.length;
-  writeText(byId("show-help"), active ? tr("Zamknij sesję pilota przed pokazem.") : tr("Pokaz otwiera własną sesję robota."));
+  byId("show-start").disabled = needsSetup || !idle || !!busy || !capabilities?.shows?.length;
+  writeText(byId("show-help"), active ? tr("Zamknij sesję pilota przed pokazem.") : tr("Po kliknięciu panel połączy się z Looną i poczeka na potwierdzenie trybu pokazu."));
   renderTelemetry();
   renderMedia(actualPilot && (!busy || !!state?.media));
   renderJournal();
@@ -237,6 +258,19 @@ async function loadCapabilities() {
       }));
       return button;
     }));
+    if (capabilities.brightness) {
+      brightness.min = capabilities.brightness.min;
+      brightness.max = capabilities.brightness.max;
+      delete brightness.dataset.reading;
+    }
+    for (const input of poseInputs) {
+      const limits = capabilities.pose?.[input.dataset.poseAxis];
+      if (limits) {
+        input.min = limits.min;
+        input.max = limits.max;
+        delete input.dataset.sent;
+      }
+    }
     byId("show-number").replaceChildren(...capabilities.shows.map(number => new Option(`${tr("Wariant")} ${number}`, number)));
     render();
   } catch {
@@ -348,10 +382,29 @@ byId("stand").onclick = () => execute("command", () => request("/actions", "POST
   action: "stand", operator_ready: ready.checked,
 }));
 byId("stop").onclick = stop;
+brightness.oninput = () => { brightnessOutput.value = brightness.value; };
+brightness.onchange = async () => {
+  await execute("command", () => request("/brightness", "POST", {level: Number(brightness.value)}));
+  delete brightness.dataset.reading;
+  render();
+};
 for (const button of axes) {
   button.onclick = () => execute("command", () => request("/movements", "POST", {
     direction: button.dataset.direction, operator_ready: ready.checked,
   }));
+}
+for (const input of poseInputs) {
+  const output = input.parentElement.querySelector("output");
+  input.oninput = () => { output.value = input.value; };
+  input.onchange = async () => {
+    const axis = input.dataset.poseAxis;
+    if (poseControls.disabled) return;
+    await execute("command", () => request("/pose", "POST", {
+      axis, position: Number(input.value), operator_ready: ready.checked,
+    }));
+    delete input.dataset.sent;
+    render();
+  };
 }
 ready.addEventListener("change", render);
 note.addEventListener("input", renderJournal);
@@ -362,8 +415,9 @@ byId("restart-media").onclick = restartMedia;
 byId("dance-form").onsubmit = event => {
   event.preventDefault();
   if (byId("show-start").disabled) return;
+  if (!window.confirm(tr("Czy Loona stoi na podłodze i ma wokół wolne miejsce na pokaz?"))) return;
   execute("command", () => openSession("/shows", {
-    number: Number(byId("show-number").value), operator_ready: ready.checked,
+    number: Number(byId("show-number").value), operator_ready: true,
   }));
 };
 byId("note-form").onsubmit = async event => {
