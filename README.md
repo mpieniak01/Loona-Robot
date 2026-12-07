@@ -24,7 +24,7 @@ The **Hello Loona account** form, including the region, email, and password fiel
 
 Loona-Robot runs without installing `project_loona`. This repository implements account sign-in, LAN communication, and WebRTC signaling. We credit EldoonNemar's protocol notes as a reference. [project_loona](https://github.com/EldoonNemar/project_loona)
 
-Both the robot connection and KEYi sign-in require locally configured TLS files. An existing account profile and compatible TLS files from a previous installation can be reused. See [Windows file locations](#windows-file-locations).
+Both the robot connection and KEYi sign-in require locally configured TLS files. A new KEYi sign-in also requires the app-token signing value in a plain-text file named `keyi-signing.key` beside the configured TLS client key. Store one line containing the signing value and keep the file outside the repository. An existing account profile and compatible TLS files from a previous installation can be reused without the signing file. See [Windows file locations](#windows-file-locations).
 
 ## 1. Get the code
 
@@ -65,6 +65,7 @@ Use `.\start.ps1 -Setup` to complete setup in the terminal. For the individual c
 | `%LOCALAPPDATA%\LoonaRobot\tls\ca.pem` | CA used for TLS connections to Loona and KEYi. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.pem` | Client certificate presented to the robot. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.key` | Matching private key. Keep it local and restrict access to your Windows account. |
+| `%LOCALAPPDATA%\LoonaRobot\tls\keyi-signing.key` | App-token signing value for a new KEYi sign-in. Keep it private alongside the TLS client key. |
 
 Open the Windows user directory by entering `%LOCALAPPDATA%\LoonaRobot` in File Explorer. To use a different JSON profile, set `profile` in TOML. An `[account]` section in TOML takes precedence over the JSON profile.
 
@@ -74,7 +75,7 @@ Open the Windows user directory by entering `%LOCALAPPDATA%\LoonaRobot` in File 
 .\start.ps1
 ```
 
-The launcher opens the panel at `http://127.0.0.1:8771/`. Use `-NoBrowser` to run the service alone, `-Port 8780` for another port, or `-Config PATH` for another local TOML file. With `-InstallOnly`, the launcher prepares the Python environment. Select **English** in the header to change the interface language. Press Ctrl+C in the terminal to stop the service.
+The launcher opens the panel at [http://127.0.0.1:8780/](http://127.0.0.1:8780/). The panel and API share port `8780`. Use `-NoBrowser` to start the service without opening a browser, or `-Config PATH` for a different local TOML file. With `-InstallOnly`, the launcher prepares the Python environment. Select **English** in the header to change the interface language. Press Ctrl+C in the terminal to stop the service.
 
 If Windows policy blocks the PowerShell script, run these commands from the same folder.
 
@@ -102,12 +103,20 @@ Open a pilot session to drive the robot or start the camera. Confirm there is cl
 The panel provides a local API reference at `/docs` and its OpenAPI 3.1 schema at `/openapi.json`. Commands under `/api/v1` return `202 Accepted` and a `Location` header for the operation status. A successful send describes the protocol operation. The operator verifies physical movement.
 
 ```powershell
-$loonaApi = 'http://127.0.0.1:8771/api/v1'
+$loonaApi = 'http://127.0.0.1:8780/api/v1'
 Invoke-RestMethod "$loonaApi/capabilities"
 $read = Invoke-RestMethod -Method Post "$loonaApi/status/refresh"
 Invoke-RestMethod "$loonaApi/operations/$($read.id)"
 Invoke-RestMethod "$loonaApi/status"
 ```
+
+## Reuse in Venom
+
+This repository publishes the `loona-robot` Python package. Use the `http` extra for the shared API router and Web Pilot assets. Venom loads the package in its own backend process and supplies one `LoonaController` for the robot. The controller reads the local configuration without opening a robot session at startup.
+
+The shared router rejects cross-origin state changes. Hosts must still restrict access to authorized operators and preserve the original browser origin when proxying requests. Requests from CLI clients may omit the Origin header.
+
+The standalone launcher serves the same controller and Web Pilot on port `8780`. Use it for a demo or independent troubleshooting. Close the standalone service before connecting the same robot through Venom.
 
 ## Pre-release checks
 

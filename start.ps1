@@ -1,7 +1,5 @@
 param(
     [string]$Config = (Join-Path $PSScriptRoot 'loona.local.toml'),
-    [ValidateRange(1, 65535)]
-    [int]$Port = 8771,
     [switch]$NoBrowser,
     [switch]$Setup,
     [switch]$InstallOnly,
@@ -34,7 +32,7 @@ try {
         exit 0
     }
 
-    $options = @('--config', $Config, '--port', $Port)
+    $options = @('--config', $Config)
     if ($Setup) { $options = @('setup', '--lang', $Language) + $options }
     else { $options = @('serve') + $options }
     if (-not $NoBrowser) { $options += '--open-browser' }

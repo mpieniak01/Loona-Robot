@@ -6,6 +6,7 @@ certificate_sha256 = ""
 # profile = "%LOCALAPPDATA%/LoonaRobot/account.json"
 
 # Keep TLS files outside the repository. Adjust these paths for your installation.
+# For a new KEYi sign-in, keep keyi-signing.key beside the configured client_key.
 [tls]
 ca = "%LOCALAPPDATA%/LoonaRobot/tls/ca.pem"
 client_cert = "%LOCALAPPDATA%/LoonaRobot/tls/client.pem"

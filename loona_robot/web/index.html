@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="loona-api-prefix" content="/api/v1">
+  <meta name="loona-passive-status" content="false">
+  <meta name="loona-standalone-setup" content="true">
   <meta name="color-scheme" content="light dark">
   <title>Loona · pilot lokalny</title>
   <link rel="icon" href="data:,">
@@ -12,14 +15,14 @@
       if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
     } catch {}
   </script>
-  <link rel="stylesheet" href="/panel.css">
-  <script src="/i18n.js" defer></script>
-  <script src="/panel.js" defer></script>
+  <link rel="stylesheet" href="./panel.css">
+  <script src="./i18n.js" defer></script>
+  <script src="./panel.js" defer></script>
 </head>
 <body>
   <header class="site-header">
     <div class="topbar">
-      <a class="brand" href="/" aria-label="Loona, pilot lokalny">
+      <a class="brand" href="./" aria-label="Loona, pilot lokalny">
         <span class="brand-mark" aria-hidden="true"><span></span></span>
         <strong>Loona</strong>
       </a>
@@ -34,7 +37,7 @@
           <option value="light">Jasny</option>
           <option value="dark">Ciemny</option>
         </select>
-        <a class="docs-link" id="api-doc-link" href="/docs"><span>Dokumentacja API</span> <span aria-hidden="true">↗</span></a>
+        <a class="docs-link" id="api-doc-link" href="./docs"><span>Dokumentacja API</span> <span aria-hidden="true">↗</span></a>
       </div>
     </div>
   </header>

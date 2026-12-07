@@ -24,7 +24,7 @@ Formularz **Konto Hello Loona** z polami regionu, e-maila i hasła pochodzi z pi
 
 Loona-Robot działa bez instalowania `project_loona`. To repozytorium zawiera implementację logowania, komunikacji przez LAN i sygnalizacji WebRTC. Jako źródło wiedzy o protokole wykorzystaliśmy notatki EldoonNemar. [project_loona](https://github.com/EldoonNemar/project_loona)
 
-Połączenie z robotem i logowanie do KEYi wymagają lokalnie skonfigurowanych plików TLS. Możesz użyć zapisanego profilu konta i zgodnych plików TLS z poprzedniej instalacji. Zobacz [Gdzie Windows przechowuje pliki](#gdzie-windows-przechowuje-pliki).
+Połączenie z robotem i logowanie do KEYi wymagają lokalnie skonfigurowanych plików TLS. Nowe logowanie do KEYi wymaga też wartości podpisującej żądanie. Zapisz ją w jednej linii pliku tekstowego `keyi-signing.key` obok skonfigurowanego klucza klienta TLS. Trzymaj plik poza repozytorium. Zapisany profil konta i zgodne pliki TLS z poprzedniej instalacji działają bez tego pliku. Zobacz [Gdzie Windows przechowuje pliki](#gdzie-windows-przechowuje-pliki).
 
 ## 1. Pobierz kod
 
@@ -66,6 +66,7 @@ Konfigurację można też przejść w terminalu za pomocą `.\start.ps1 -Setup`.
 | `%LOCALAPPDATA%\LoonaRobot\tls\ca.pem` | CA używane przy połączeniu TLS z robotem i KEYi. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.pem` | Certyfikat klienta przedstawiany robotowi. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.key` | Pasujący klucz prywatny. Przechowuj go lokalnie i ogranicz dostęp do swojego konta Windows. |
+| `%LOCALAPPDATA%\LoonaRobot\tls\keyi-signing.key` | Wartość podpisująca żądanie nowego logowania do KEYi. Trzymaj ją prywatnie obok klucza klienta TLS. |
 
 Wpisz `%LOCALAPPDATA%\LoonaRobot` w pasku adresu Eksploratora plików. Domyślną ścieżkę profilu JSON możesz zmienić ustawieniem `profile` w TOML. Zapisana w TOML sekcja `[account]` ma pierwszeństwo przed plikiem JSON.
 
@@ -75,7 +76,7 @@ Wpisz `%LOCALAPPDATA%\LoonaRobot` w pasku adresu Eksploratora plików. Domyśln�
 .\start.ps1
 ```
 
-Skrypt otwiera panel pod adresem `http://127.0.0.1:8771/`. Użyj `-NoBrowser`, aby uruchomić samą usługę, `-Port 8780` dla innego portu lub `-Config ŚCIEŻKA` dla innego lokalnego pliku TOML. Opcja `-InstallOnly` przygotowuje środowisko Pythona. Język wybierzesz w nagłówku panelu. Usługę zatrzymasz przez Ctrl+C w terminalu.
+Skrypt otwiera panel pod adresem [http://127.0.0.1:8780/](http://127.0.0.1:8780/). Panel i API działają na tym samym porcie `8780`. Użyj `-NoBrowser`, aby uruchomić usługę bez otwierania przeglądarki, lub `-Config ŚCIEŻKA`, aby wskazać inny plik TOML. Opcja `-InstallOnly` przygotowuje środowisko Pythona. Język wybierzesz w nagłówku panelu. Usługę zatrzymasz przez Ctrl+C w terminalu.
 
 Jeśli zasady Windows blokują skrypt PowerShell, wykonaj te polecenia z tego samego katalogu.
 
@@ -103,7 +104,7 @@ Otwórz sesję pilota, aby sterować robotem lub uruchomić kamerę. Przed jazd�
 Lokalna dokumentacja jest pod `/docs`, a specyfikacja OpenAPI 3.1 pod `/openapi.json`. Błędy mają format `application/problem+json`. Polecenia asynchroniczne zwracają `202 Accepted` oraz nagłówek `Location` prowadzący do stanu operacji. [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-202-accepted) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)
 
 ```powershell
-$loonaApi = 'http://127.0.0.1:8771/api/v1'
+$loonaApi = 'http://127.0.0.1:8780/api/v1'
 Invoke-RestMethod "$loonaApi/capabilities"
 $read = Invoke-RestMethod -Method Post "$loonaApi/status/refresh"
 Invoke-RestMethod "$loonaApi/operations/$($read.id)"
@@ -111,6 +112,14 @@ Invoke-RestMethod "$loonaApi/status"
 ```
 
 Odczyt stanu odpytywany poza sesją pilota nie przełącza robota na sterowanie. Przy ruchu pole `operator_ready` wymaga jawnego potwierdzenia. STOP zachowuje aktywną sesję. Zwolnienie pilota to oddzielne polecenie i może przywrócić autonomię robota. Wartości `moving` i `stop_sent` w polu `drive_state` opisują wysłane komendy. Fizyczny efekt ocenia operator.
+
+## Użycie w Venomie
+
+To repozytorium udostępnia pakiet Pythona `loona-robot`. Dodatek `http` dostarcza wspólny router API i pliki Web Pilota. Venom ładuje pakiet do swojego backendu i tworzy jeden `LoonaController` dla robota. Kontroler wczytuje lokalną konfigurację, a sesję robota otwiera dopiero na żądanie.
+
+Wspólny router odrzuca zmianę stanu z obcej strony. Host nadal odpowiada za uprawnienia operatora i zachowanie pierwotnego adresu widocznego dla przeglądarki przy przekazywaniu żądań. Klienci terminalowi mogą pominąć nagłówek Origin.
+
+Samodzielny launcher używa tego samego kontrolera i Web Pilota na porcie `8780`. Służy do demonstracji albo niezależnej diagnostyki. Zakończ samodzielną usługę przed podłączeniem tego samego robota przez Venoma.
 
 ## Kontrola przed wydaniem
 

@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import runpy
 import ssl
 import struct
 from tempfile import TemporaryDirectory
@@ -75,6 +76,25 @@ class StatusTest(unittest.TestCase):
         context.load_cert_chain.assert_called_once_with(certfile="client.pem", keyfile="client.key")
         self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_3)
         connect.assert_called_once_with(("192.168.10.2", 9676), timeout=4.0)
+
+    def test_status_accepts_large_protocol_frames_before_the_requested_reply(self):
+        large_notification = frame(22, b"x" * 65536)
+        self.transport(frame(2) + frame(1, b'{"res":true}') + large_notification
+                       + frame(4, bytes.fromhex("28000000")) + frame(3, bytes.fromhex("5700"))
+                       + frame(8, b"firmware: 1.5.22"))
+        status = loona_status.read_status("192.168.10.2", FINGERPRINT, PROFILE, **TLS_FILES)
+        self.assertEqual(status.battery, 87)
+
+    def test_legacy_entry_points_pass_config_relative_to_the_script(self):
+        from loona_robot.standalone import webrtc
+
+        root = Path(__file__).resolve().parents[1]
+        for name, module in (("loona_status.py", loona_status), ("loona_webrtc.py", webrtc)):
+            with self.subTest(name=name), patch.object(module, "main", return_value=0) as main:
+                with self.assertRaises(SystemExit) as result:
+                    runpy.run_path(str(root / name), run_name="__main__")
+                self.assertEqual(result.exception.code, 0)
+                main.assert_called_once_with(default_config=root / "loona.local.toml")
 
     def test_loona_chain_compatibility_keeps_ca_verification(self):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)

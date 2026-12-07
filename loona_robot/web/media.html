@@ -2,6 +2,7 @@
 <html lang="pl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="loona-api-prefix" content="/api/v1">
 <title>Odbiornik WebRTC Loony</title>
 <style>
   :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #19262a; color: #f0f7f6; }
@@ -30,10 +31,11 @@ const remoteIce = [];
 const query = new URLSearchParams(location.search);
 const peer = query.get("peer");
 const versioned = Boolean(peer && query.get("api") === "v1");
+const apiPrefix = document.querySelector('meta[name="loona-api-prefix"]').content;
 const english = query.get("lang") === "en";
 const t = (pl, en) => english ? en : pl;
 function route(endpoint) {
-  if (versioned) return "/api/v1/media/" + encodeURIComponent(peer) + "/" + endpoint;
+  if (versioned) return apiPrefix + "/media/" + encodeURIComponent(peer) + "/" + endpoint;
   return peer ? "/media/" + endpoint + "?peer=" + encodeURIComponent(peer) : "/" + endpoint;
 }
 const audioOutput = document.querySelector("audio");
