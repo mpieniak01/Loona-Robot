@@ -8,26 +8,25 @@
 
 [English instructions](README.md) · [Pobierz ZIP](https://github.com/mpieniak01/Loona-Robot/archive/refs/heads/main.zip)
 
-Lokalne API i panel WWW do obsługi własnej Loony z Windowsa. Panel pokazuje stan robota, obraz, odsłuch i mikrofon. Udostępnia jazdę, STOP, gotowe akcje i pokaz talentów.
+Loona-Robot to niezależny, nieoficjalny projekt dla robota KEYi Loona. Lokalne API i panel WWW umożliwiają odczyt stanu, jazdę, podgląd z kamery, dwukierunkowe audio i uruchamianie gotowych akcji z Windowsa.
 
 ![Panel Loony w ciemnym motywie ze stanem robota, podglądem, strzałkami i przyciskiem STOP](docs/panel.png)
 
 *Panel na Windowsie z przykładowym odczytem stanu robota.*
 
-To niezależny projekt społeczności bez powiązania z KEYi. Połączenie sprawdziliśmy z Looną z firmware `1.5.22`.
+Sprawdzone z firmware Loony `1.5.22`. [Licencja MIT](LICENSE)
 
-Kod Loona Robot udostępniamy na licencji MIT. [Licencja](LICENSE)
+Dziękujemy EldoonNemar za kod i notatki o protokole, do których sięgaliśmy podczas własnej inżynierii wstecznej. [project_loona](https://github.com/EldoonNemar/project_loona)
 
 ## 1. Pobierz kod
 
 Na stronie repozytorium na GitHubie wybierz **Code → Download ZIP**. Rozpakuj archiwum i otwórz PowerShell w katalogu zawierającym `start.ps1`.
 
-Jeśli masz Git, możesz sklonować repozytorium. Skopiuj adres HTTPS z menu **Code** i wklej go po uruchomieniu poniższych poleceń.
+Repozytorium możesz też sklonować przez Git.
 
 ```powershell
-$repo = Read-Host 'Wklej adres HTTPS repozytorium'
-git clone $repo loona-robot
-Set-Location loona-robot
+git clone https://github.com/mpieniak01/Loona-Robot.git
+Set-Location Loona-Robot
 ```
 
 ## 2. Przygotuj wymagania
@@ -37,7 +36,7 @@ Set-Location loona-robot
 | Windows i Python 3.13 | Zainstaluj Python z launcherem `py` i pipem. W nowym oknie PowerShell sprawdź `py -3.13 --version`. [Instrukcja Pythona dla Windows](https://docs.python.org/3.13/using/windows.html) |
 | Pakiety Pythona | Launcher tworzy lokalne `.venv` i instaluje **FastAPI** oraz **Uvicorn** z [requirements.txt](requirements.txt). Pip pobiera ich zależności automatycznie. |
 | Przeglądarka | Do panelu z kamerą i dźwiękiem użyj Chrome lub Edge. Na nadawanie z mikrofonu Windows zezwalasz w przeglądarce przy pierwszej próbie. |
-| Zgodna kopia `project_loona` | Bibliotekę przygotowujesz oddzielnie. Sprawdziliśmy zgodność z rewizją `8539e662`. Umieść gotową kopię w `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` albo ustaw `$env:LOONA_SDK_DIR = 'C:\ścieżka\do\project_loona'` w oknie PowerShell, w którym uruchomisz panel. Wybrany katalog ma zawierać `loona\client.py` i `tools\loona_login.py`. Dostęp do robota wymaga działającego transportu TLS biblioteki. [Projekt i instrukcja biblioteki](https://github.com/EldoonNemar/project_loona) |
+| Klient LAN | Obecne wydanie łączy się z robotem przez osobno instalowane `project_loona`. Sprawdziliśmy rewizję `8539e662`. Umieść ją w `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` albo przed uruchomieniem ustaw `$env:LOONA_SDK_DIR = 'C:\ścieżka\do\project_loona'`. Katalog powinien zawierać `loona\client.py` i `tools\loona_login.py`. |
 | Własna Loona | Skonfiguruj robota w Hello Loona i powiąż z własnym kontem. Wybudź go i połącz z tą samą siecią lokalną co komputer. Adres IP odczytasz z listy urządzeń routera. Skorzystaj z istniejącego profilu albo przygotuj region i dane logowania KEYi. |
 
 Internet jest potrzebny przy pobieraniu pakietów i przy logowaniu do KEYi. Node.js służy wyłącznie do sprawdzenia składni JavaScript w CI.

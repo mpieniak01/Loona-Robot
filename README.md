@@ -8,26 +8,25 @@
 
 [Polska instrukcja](README_PL.md) · [Download ZIP](https://github.com/mpieniak01/Loona-Robot/archive/refs/heads/main.zip)
 
-Loona Robot provides a local API and web panel for your own pet robot. The panel includes status, driving and STOP, the camera, two-way audio, preset actions and talent shows.
+Loona-Robot is an independent, unofficial project for the KEYi Loona robot. Its local API and web panel let you check your robot's status, drive it, use its camera and two-way audio, and start preset actions from Windows.
 
 ![Loona web panel in dark mode with robot status, camera controls, directional controls, and STOP](docs/panel.png)
 
 *The Windows panel shown with example device readings.*
 
-This is an independent community project with no affiliation with KEYi. We tested the connection with Loona firmware `1.5.22`.
+Tested with Loona firmware `1.5.22`. [MIT license](LICENSE)
 
-The Loona Robot code is available under the MIT license. [License](LICENSE)
+Thanks to EldoonNemar for sharing code and protocol notes that we used as a reference alongside our own reverse engineering. [project_loona](https://github.com/EldoonNemar/project_loona)
 
 ## 1. Get the code
 
 On the repository's GitHub page, select **Code → Download ZIP**. Extract the archive and open PowerShell in the folder containing `start.ps1`.
 
-If you have Git, you can clone the repository. Copy the HTTPS address from the **Code** menu and paste it at the prompt.
+You can also clone it with Git.
 
 ```powershell
-$repo = Read-Host 'Paste the repository HTTPS address'
-git clone $repo loona-robot
-Set-Location loona-robot
+git clone https://github.com/mpieniak01/Loona-Robot.git
+Set-Location Loona-Robot
 ```
 
 ## 2. Prepare the prerequisites
@@ -37,7 +36,7 @@ Set-Location loona-robot
 | Windows and Python 3.13 | Install Python with the `py` launcher and pip. In a new PowerShell window, check `py -3.13 --version`. [Python on Windows](https://docs.python.org/3.13/using/windows.html) |
 | Python packages | The launcher creates a local `.venv` and installs **FastAPI** and **Uvicorn** from [requirements.txt](requirements.txt). Pip installs their dependencies automatically. |
 | Browser | Use Chrome or Edge for video and audio. Allow access to the Windows microphone the first time you want to talk through Loona. |
-| Compatible `project_loona` copy | Prepare this library separately. We tested compatibility with revision `8539e662`. Place your working copy in `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` or set `$env:LOONA_SDK_DIR = 'C:\path\to\project_loona'` in the same PowerShell window you use to start the panel. That folder should contain `loona\client.py` and `tools\loona_login.py`. The robot connection requires the library's working TLS transport. [Library project and instructions](https://github.com/EldoonNemar/project_loona) |
+| LAN client | The current release uses a separately installed copy of `project_loona` to connect to the robot. We tested revision `8539e662`. Place it in `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` or set `$env:LOONA_SDK_DIR = 'C:\path\to\project_loona'` before launching. The folder should contain `loona\client.py` and `tools\loona_login.py`. |
 | Your Loona | Set up the robot in Hello Loona and link it to your own account. Wake the robot and connect it to the same local network as your computer. Find the address in your router's device list. Use an existing local profile or have your KEYi region and sign-in details ready. |
 
 Internet access is needed to download packages and sign in to KEYi. Node.js is used only for the JavaScript syntax check in CI.
