@@ -14,6 +14,7 @@ from loona_robot.transport import (MOVEMENTS, PILOT_MODE, PILOT_POSE, PILOT_SPEE
                               Reader, authenticate, protocol)
 from .setup import Setup, connect_device, device_settings, read_local_config
 from .media import CameraSession, Video, wrtc
+from .blockly import ProgramCancelled, run_ear_lights
 
 
 PANEL_TIMEOUT = 30
@@ -126,6 +127,7 @@ class Pilot:
         self.media = None
         self.media_request = None
         self.media_stopping = None
+        self.blockly_running = False
 
     def log(self, message):
         self.event_number += 1
@@ -141,7 +143,8 @@ class Pilot:
             if touch:
                 self.last_seen = now
             return {"phase": self.phase, "mode": self.mode, "posture": self.posture,
-                    "busy": self.moving or self.pending is not None or self.closing_operation is not None,
+                    "busy": (self.moving or self.blockly_running or self.pending is not None
+                             or self.closing_operation is not None),
                     "events": list(self.events),
                     "readings": {**self.readings, "age_seconds": max(0.0, now - self.readings_at)}
                     if self.readings is not None else None,
@@ -214,6 +217,8 @@ class Pilot:
                 return self.submit_interrupt(action).copy()
             if self.closing_operation is not None or self.session_expiring:
                 raise ValueError("Poczekaj na zamknięcie bieżącej sesji.")
+            if self.blockly_running:
+                raise ValueError("Poczekaj na zakończenie programu Blockly.")
             if action in ("media-open", "media-close"):
                 if self.phase != "active" or self.mode != PILOT_MODE or self.media_request:
                     raise ValueError("Poczekaj na gotową sesję pilota.")
@@ -260,14 +265,23 @@ class Pilot:
                 self.worker.start()
                 return operation.copy()
             if (action not in MOVEMENTS and action not in PRESET_ACTIONS and action not in HEAD_ACTIONS
-                    and action not in ("stand", "pose", "brightness")):
+                    and action not in ("stand", "pose", "brightness", "blockly-ear-lights")):
                 raise ValueError("Nieznana akcja.")
             if self.phase != "active" or self.mode != PILOT_MODE or self.pending or self.moving:
                 raise ValueError("Poczekaj na gotową sesję i zakończenie poprzedniej komendy.")
-            if self.posture == 40000 and action not in ("stand", "brightness"):
+            if self.posture == 40000 and action not in ("stand", "brightness", "blockly-ear-lights"):
                 raise ValueError("Loona zgłosiła złożoną postawę. Najpierw użyj przycisku Wstań.")
             if action == "stand" and self.posture != 40000:
                 raise ValueError("Przycisk Wstań jest dostępny po sygnale 40000.")
+            if action == "blockly-ear-lights":
+                enabled = message.get("enabled")
+                if type(enabled) is not bool:
+                    raise ValueError("Wybierz, czy włączyć obie diody uszu.")
+                if self.media_request or self.media_stopping or (self.media and self.media.phase != "connected"):
+                    raise ValueError("Poczekaj na zakończenie przełączania wideo.")
+                self.pending = self.new_operation(action)
+                self.pending["enabled"] = enabled
+                return self.pending.copy()
             if action == "brightness":
                 level = message.get("level")
                 if type(level) is not int or not BRIGHTNESS_MIN <= level <= BRIGHTNESS_MAX:
@@ -479,6 +493,41 @@ class Pilot:
             if not media.stopped:
                 media.send_session(wrtc.ST_STOP)
 
+    def run_blockly(self, robot, command, receive):
+        def cancelled():
+            with self.lock:
+                return self.pending is not None or time.monotonic() - self.last_seen > PANEL_TIMEOUT
+
+        def progress(state, detail):
+            with self.lock:
+                self.set_operation(command, state, detail)
+                self.log(detail)
+
+        def mode_reply(frame):
+            receive(frame)
+            return frame.command == protocol.COMM_CURRENT_MODE and len(frame.body) >= 4
+
+        try:
+            try:
+                run_ear_lights(robot, command["enabled"], receive=receive, cancelled=cancelled, progress=progress)
+                outcome = "completed", "Loona zgłosiła zakończenie programu Blockly."
+            except ProgramCancelled as error:
+                outcome = "cancelled", str(error)
+            except ValueError as error:
+                outcome = "failed", str(error)
+
+            with self.lock:
+                closing = self.closing_operation is not None or time.monotonic() - self.last_seen > PANEL_TIMEOUT
+            if not closing:
+                robot.send(protocol.COMM_CURRENT_MODE)
+                robot.receive_until(mode_reply, 0.6)
+                if robot.mode != PILOT_MODE:
+                    robot.confirm_pilot()
+            progress(*outcome)
+        finally:
+            with self.lock:
+                self.blockly_running = False
+
     def drive_session(self, robot):
         deadline = 0.0
         turn_steps = deque()
@@ -598,6 +647,14 @@ class Pilot:
                             if start_move:
                                 self.moving = False
                             continue
+                if action == "blockly-ear-lights":
+                    with self.lock:
+                        if self.pending is not None or standing is not None or self.media_request is not None:
+                            self.set_operation(command, "cancelled", "Inne polecenie zmieniło stan sesji.")
+                            continue
+                        self.blockly_running = True
+                    self.run_blockly(robot, command, receive)
+                    continue
                 if action == "read-state" or (not deadline and not start_move and now >= next_readings):
                     if action == "read-state":
                         with self.lock:

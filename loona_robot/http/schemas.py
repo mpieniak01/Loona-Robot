@@ -41,6 +41,10 @@ class Brightness(Input):
     level: int
 
 
+class BlocklyEarLights(Input):
+    enabled: bool
+
+
 class Pose(OperatorCommand):
     axis: PoseAxis
     position: int

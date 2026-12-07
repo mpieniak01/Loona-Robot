@@ -15,7 +15,8 @@ from loona_robot.controller import BRIGHTNESS_MAX, BRIGHTNESS_MIN, HEAD_ACTIONS,
 from loona_robot.setup import SetupError, verify_host
 from loona_robot.transport import PILOT_POSE
 from .schemas import (
-    Action, Brightness, BrowserSignal, Capabilities, Configuration, DeviceAddress, EventPage, MediaEvent, MediaStatus,
+    Action, BlocklyEarLights, Brightness, BrowserSignal, Capabilities, Configuration, DeviceAddress, EventPage,
+    MediaEvent, MediaStatus,
     Movement, Note, Operation, PilotHeartbeat, Pose, Problem, SetupInfo, SetupInput, Show, Status,
 )
 
@@ -222,6 +223,11 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
     def brightness(body: Brightness, response: Response):
         """Ustaw jasność ekranu i sprawdź wartość odczytaną z Loony."""
         return submit("brightness", response, level=body.level)
+
+    @router.post("/blockly/ear-lights", **COMMAND, tags=["Pilot"])
+    def blockly_ear_lights(body: BlocklyEarLights, response: Response):
+        """Uruchom program Blockly ustawiający światła obu uszu."""
+        return submit("blockly-ear-lights", response, enabled=body.enabled)
 
     @router.post("/pose", **COMMAND, tags=["Pilot"])
     def pose(body: Pose, response: Response):
