@@ -236,10 +236,16 @@ class LanTest(unittest.TestCase):
         pilot.phase, pilot.mode, pilot.posture = "active", robot.mode, robot.posture
         with self.assertRaisesRegex(ValueError, "zakresu"):
             pilot.submit("brightness", {"level": 0})
+        pilot.readings = {"battery": robot.battery, "firmware": robot.firmware, "volume": robot.volume,
+                          "mode": robot.mode, "posture": robot.posture, "time": "2026-12-07T10:00:00+00:00"}
+        pilot.readings_at = 0.0
+        pilot.update_readings(robot)
+        robot.brightness = 46
         operation = pilot.submit("brightness", {"level": 46})
         now = 0.0
         received = False
-        reply = p.Frame(p.SYSTEM_SETTING, p.int32(p.SYSTEM_SETTING_GET_INFO) + b'{"brightness":"46"}')
+        selector = p.int32(p.SYSTEM_SETTING_GET_INFO)
+        reply = p.Frame(p.SYSTEM_SETTING, selector + b'{"brightness":"46"}')
 
         def receive(matches, delay):
             nonlocal now, received
@@ -249,6 +255,11 @@ class LanTest(unittest.TestCase):
                 pilot.submit("close", {})
             else:
                 self.assertEqual(pilot.operation(operation["id"])["state"], "sent")
+                for body in (b'{"volume":30}', b'{"brightness":true}', b'{"brightness":"oops"}'):
+                    incomplete = p.Frame(p.SYSTEM_SETTING, selector + body)
+                    robot._record_telemetry(incomplete)
+                    matches(incomplete)
+                    self.assertEqual(pilot.operation(operation["id"])["state"], "sent")
                 robot._record_telemetry(reply)
                 matches(reply)
                 received = True

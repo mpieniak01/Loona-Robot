@@ -27,6 +27,26 @@ MOVEMENTS = {
 OBSERVATION_SECONDS = 60
 
 
+def system_info_values(frame):
+    if (frame.command != protocol.SYSTEM_SETTING
+            or not frame.body.startswith(protocol.int32(protocol.SYSTEM_SETTING_GET_INFO))):
+        return {}
+    try:
+        values = json.loads(frame.body[4:])
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(values, dict):
+        return {}
+    readings = {}
+    for key in ("volume", "brightness"):
+        value = values.get(key)
+        if isinstance(value, str) and len(value) <= 3 and value.isascii() and value.isdecimal():
+            value = int(value)
+        if type(value) is int and 0 <= value <= 100:
+            readings[key] = value
+    return readings
+
+
 class Reader:
     """Track one authenticated TLS session and the telemetry arriving on it."""
 
@@ -92,18 +112,9 @@ class Reader:
             versions = dict.fromkeys(match.decode("ascii") for match in VERSION.findall(body))
             if versions:
                 self.firmware = " / ".join(versions)
-        elif command == protocol.SYSTEM_SETTING and body.startswith(protocol.int32(protocol.SYSTEM_SETTING_GET_INFO)):
-            try:
-                values = json.loads(body[4:])
-            except (ValueError, RecursionError):
-                return
-            if isinstance(values, dict):
-                for key in ("volume", "brightness"):
-                    value = values.get(key)
-                    if isinstance(value, str) and len(value) <= 3 and value.isascii() and value.isdecimal():
-                        value = int(value)
-                    if type(value) is int and 0 <= value <= 100:
-                        setattr(self, key, value)
+        elif command == protocol.SYSTEM_SETTING:
+            for key, value in system_info_values(frame).items():
+                setattr(self, key, value)
 
     def receive_until(self, matches, timeout):
         if self._stream is None:

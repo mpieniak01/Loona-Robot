@@ -276,12 +276,14 @@ async function loadCapabilities() {
     if (capabilities.brightness) {
       brightness.min = capabilities.brightness.min;
       brightness.max = capabilities.brightness.max;
+      delete brightness.dataset.reading;
     }
     for (const input of poseInputs) {
       const limits = capabilities.pose?.[input.dataset.poseAxis];
       if (limits) {
         input.min = limits.min;
         input.max = limits.max;
+        delete input.dataset.sent;
       }
     }
     byId("show-number").replaceChildren(...capabilities.shows.map(number => new Option(`${tr("Wariant")} ${number}`, number)));
@@ -504,12 +506,11 @@ for (const input of poseInputs) {
   input.onchange = async () => {
     const axis = input.dataset.poseAxis;
     if (poseControls.disabled) return;
-    if (!await execute("command", () => request("/pose", "POST", {
+    await execute("command", () => request("/pose", "POST", {
       axis, position: Number(input.value), operator_ready: ready.checked,
-    }))) {
-      delete input.dataset.sent;
-      render();
-    }
+    }));
+    delete input.dataset.sent;
+    render();
   };
 }
 ready.addEventListener("change", render);
