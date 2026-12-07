@@ -100,6 +100,10 @@ Both commands accept `--config PATH`. The offline check verifies the paths, CA, 
 
 Open a pilot session to drive the robot or start the camera. Confirm there is clear space before driving. **STOP** cancels the current command. Closing the pilot session can return Loona to autonomous operation. Hold the talk button to use the microphone. Talent shows use their own session and can be started from the disconnected pilot screen.
 
+For JPG or MP4 playback, keep Loona on the floor with space around it. Playback
+requires an idle drive and briefly leaves pilot mode to enter Blockly. The final
+panel's mode transition still needs acceptance on the physical robot.
+
 ## Use the API
 
 The panel provides a local API reference at `/docs` and its OpenAPI 3.1 schema at `/openapi.json`. Commands under `/api/v1` return `202 Accepted` and a `Location` header for the operation status. A successful send describes the protocol operation. The operator verifies physical movement.

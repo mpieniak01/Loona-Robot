@@ -101,6 +101,10 @@ Oba polecenia przyjmują `--config ŚCIEŻKA`. Pierwsze sprawdza lokalne ścież
 
 Otwórz sesję pilota, aby sterować robotem lub uruchomić kamerę. Przed jazdą potwierdź wolne miejsce wokół robota. **STOP** przerywa bieżące polecenie. Zamknięcie pilota może przywrócić autonomię Loony. Aby użyć mikrofonu, przytrzymaj przycisk mówienia. Pokazy używają osobnej sesji i są dostępne po zamknięciu pilota.
 
+Przed wyświetleniem JPG lub MP4 ustaw Loonę na podłodze i zostaw wokół niej
+wolne miejsce. Wyświetlanie wymaga zatrzymanego napędu i chwilowego przejścia
+z pilota do Blockly. Przejście w docelowym panelu wymaga odbioru na robocie.
+
 ## API v1
 
 Lokalna dokumentacja jest pod `/docs`, a specyfikacja OpenAPI 3.1 pod `/openapi.json`. Błędy mają format `application/problem+json`. Polecenia asynchroniczne zwracają `202 Accepted` oraz nagłówek `Location` prowadzący do stanu operacji. [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-202-accepted) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)

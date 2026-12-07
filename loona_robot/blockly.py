@@ -18,6 +18,7 @@ from . import protocol
 ENTER = 1
 EXIT = 2
 SYNC = 3
+DOWNLOAD_TIMEOUT = 20
 MAX_DISPLAY_BYTES = 8 * 1024 * 1024
 DISPLAY_TYPES = ("image/jpeg", "video/mp4")
 DISPLAY_TIMEOUT = 20
@@ -135,6 +136,7 @@ def serve_archive(local_ip, robot_ip, name, data):
                     self.send_error(416)
                     return
 
+            self.request.settimeout(DOWNLOAD_TIMEOUT)
             self.send_response(206 if partial else 200)
             self.send_header("ETag", etag)
             self.send_header("Content-Disposition", "attachment;filename=" + name)
@@ -182,7 +184,7 @@ def run_ear_lights(robot, enabled, *, receive, cancelled, progress):
                 progress=progress)
 
 
-def run_program(robot, archive, *, receive, cancelled, progress, execution_timeout=5):
+def run_program(robot, archive, *, receive, cancelled, progress, execution_timeout=5, leave_pilot=None):
     local_ip, robot_ip = robot.program_addresses()
     replies = deque()
 
@@ -213,18 +215,22 @@ def run_program(robot, archive, *, receive, cancelled, progress, execution_timeo
     with serve_archive(local_ip, robot_ip, *archive) as url:
         if cancelled():
             raise ProgramCancelled("Przerwano przed wysłaniem programu Blockly.")
+        if leave_pilot is not None:
+            leave_pilot()
+            if cancelled():
+                raise ProgramCancelled("Przerwano przed wejściem w tryb Blockly.")
         robot.send(protocol.PROGRAM_GAME_MODE, protocol.int32(ENTER))
         exit_needed = True
         try:
             progress("sent", "Wysłano żądanie wejścia w tryb Blockly.")
-            if wait_for(ENTER, 5) != protocol.int32(0):
+            if wait_for(ENTER, 2 if leave_pilot is not None else 5) != protocol.int32(0):
                 exit_needed = False
                 raise ValueError("Loona nie przyjęła wejścia w tryb Blockly.")
             if cancelled():
                 raise ProgramCancelled("Przerwano przed wysłaniem adresu programu.")
             payload = json.dumps({"url": url}, separators=(",", ":")).replace("=", r"\u003d")
             robot.send(protocol.PROGRAM_GAME_MODE, protocol.int32(SYNC) + payload.encode())
-            if wait_for(SYNC, 20) != protocol.int32(0):
+            if wait_for(SYNC, DOWNLOAD_TIMEOUT) != protocol.int32(0):
                 raise ValueError("Loona nie przyjęła paczki Blockly.")
             progress("confirmed", "Loona przyjęła paczkę Blockly.")
             result = wait_for(EXIT, execution_timeout)

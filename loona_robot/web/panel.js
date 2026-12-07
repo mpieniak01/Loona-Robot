@@ -365,15 +365,30 @@ async function observeDisplay(run, operation) {
     if (operation.state === "confirmed") displayFeedback(tr("Loona wyświetla plik…"));
     await delay(450);
     if (run !== displayRun) return;
-    operation = await request("/operations/" + encodeURIComponent(operation.id));
+    try {
+      operation = await request("/operations/" + encodeURIComponent(operation.id));
+    } catch (error) {
+      if (error.status && error.status < 500 && error.status !== 408 && error.status !== 429) throw error;
+    }
   }
   return operation;
 }
 
 async function restoreDisplayCamera(run, result, failed) {
-  await loadStatus();
+  // A poll started during playback can still contain the camera that Blockly closed.
+  await statusRequest;
+  const pilotDeadline = Date.now() + 12000;
+  while (run === displayRun) {
+    await run.closing;
+    if (run !== displayRun) return;
+    await loadStatus();
+    if (connected && state.phase === "active" && state.mode === 1000 && !state.busy) break;
+    if ((connected && state.phase === "idle") || Date.now() >= pilotDeadline) break;
+    await delay(350);
+  }
+  await run.closing;
   if (run !== displayRun) return;
-  if (!connected || state.phase !== "active" || state.mode !== 1000) {
+  if (!connected || state.phase !== "active" || state.mode !== 1000 || state.busy) {
     displayFeedback([result, tr("Nie udało się przywrócić pilota.")].join(" "), "error");
     return;
   }
@@ -475,14 +490,18 @@ async function openSession(path, data) {
 
 byId("session").onclick = () => execute("session", async () => {
   if (state.phase === "idle") return openSession("/pilot");
-  if (displayRun) {
-    displayRun = undefined;
-    wantsMediaUntil = 0;
-    displayFeedback("");
-  }
-  const operation = await request("/pilot", "DELETE");
-  ownedSessionId = undefined;
-  return operation;
+  const run = displayRun;
+  const closing = request("/pilot", "DELETE").then(operation => {
+    if (run && run === displayRun) {
+      displayRun = undefined;
+      wantsMediaUntil = 0;
+      displayFeedback("");
+    }
+    ownedSessionId = undefined;
+    return operation;
+  });
+  if (run) run.closing = closing.catch(() => undefined);
+  return closing;
 });
 byId("read-state").onclick = () => execute("refresh", () => request("/status/refresh", "POST"));
 byId("stand").onclick = () => execute("command", () => request("/actions", "POST", {

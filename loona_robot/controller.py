@@ -523,26 +523,30 @@ class Pilot:
             receive(frame)
             return frame.command == protocol.COMM_CURRENT_MODE and len(frame.body) >= 4
 
+        transition_started = False
+
         def left_pilot(frame):
             receive(frame)
             return (frame.command == protocol.CONTROL_DRIVE_MODEL
                     and frame.body.startswith(protocol.int32(2)))
+
+        def leave_pilot():
+            nonlocal transition_started
+            progress("sent", "Zlecono chwilowe wyjście z trybu pilota.")
+            transition_started = True
+            robot.send(protocol.CONTROL_DRIVE_MODEL, protocol.ints32(2, 0))
+            reply = robot.receive_until(left_pilot, 1.5)
+            if reply is None or reply.body not in (protocol.int32(2), protocol.ints32(2, 0)):
+                raise ValueError("Loona nie potwierdziła wyjścia z trybu pilota.")
+            self.forget_blockly_media()
 
         try:
             try:
                 if archive is None:
                     run_ear_lights(robot, command["enabled"], receive=receive, cancelled=cancelled, progress=progress)
                 else:
-                    if cancelled():
-                        raise ProgramCancelled("Przerwano przed wyjściem z trybu pilota.")
-                    progress("sent", "Zlecono chwilowe wyjście z trybu pilota.")
-                    robot.send(protocol.CONTROL_DRIVE_MODEL, protocol.ints32(2, 0))
-                    reply = robot.receive_until(left_pilot, 1.5)
-                    if reply is None or reply.body not in (protocol.int32(2), protocol.ints32(2, 0)):
-                        raise ValueError("Loona nie potwierdziła wyjścia z trybu pilota.")
-                    self.forget_blockly_media()
                     run_program(robot, archive, receive=receive, cancelled=cancelled, progress=progress,
-                                execution_timeout=DISPLAY_TIMEOUT)
+                                execution_timeout=DISPLAY_TIMEOUT, leave_pilot=leave_pilot)
                 outcome = "completed", "Loona zgłosiła zakończenie programu Blockly."
             except ProgramCancelled as error:
                 outcome = "cancelled", str(error)
@@ -551,13 +555,13 @@ class Pilot:
 
             with self.lock:
                 closing = self.closing_operation is not None or time.monotonic() - self.last_seen > PANEL_TIMEOUT
-            if not closing:
-                if archive is not None:
+            if not closing and (archive is None or transition_started):
+                if transition_started:
                     robot.mode = None
                 robot.send(protocol.COMM_CURRENT_MODE)
                 robot.receive_until(mode_reply, 0.6)
                 if robot.mode != PILOT_MODE:
-                    if archive is not None:
+                    if transition_started:
                         self.forget_blockly_media()
                     try:
                         robot.confirm_pilot()
@@ -691,6 +695,9 @@ class Pilot:
                             continue
                 if action in BLOCKLY_ACTIONS:
                     with self.lock:
+                        if deadline or self.moving or self.drive_state == "moving":
+                            self.set_operation(command, "cancelled", "Poczekaj na zatrzymanie ruchu.")
+                            continue
                         if self.pending is not None or standing is not None or self.media_request is not None:
                             self.set_operation(command, "cancelled", "Inne polecenie zmieniło stan sesji.")
                             continue

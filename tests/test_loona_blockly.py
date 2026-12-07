@@ -5,6 +5,7 @@ from hashlib import md5
 from io import BytesIO
 import json
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
@@ -149,6 +150,35 @@ class BlocklyTest(unittest.TestCase):
                     self.assertEqual(archive.namelist(), ["graphical.py", filename])
                     self.assertIn(snippet, archive.read("graphical.py"))
                     self.assertEqual(archive.read(filename), data)
+
+    def test_archive_server_failure_does_not_release_pilot_or_preview(self):
+        robot = BlocklyRobot()
+        pilot = Pilot("127.0.0.1")
+        pilot.phase, pilot.mode = "active", PILOT_MODE
+        previous_media = pilot.media = PilotMedia(robot)
+        previous_media.phase = "connected"
+        pilot.blockly_running = True
+        operation = pilot.new_operation("blockly-display")
+        archive = display_archive("image/jpeg", b"\xff\xd8\xffexample\xff\xd9")
+
+        with patch("loona_robot.blockly.serve_archive", side_effect=ValueError("test bind failure")):
+            pilot.run_blockly(robot, operation, lambda _: None, archive)
+
+        self.assertEqual(pilot.operation(operation["id"])["state"], "failed")
+        self.assertFalse(pilot.blockly_running)
+        self.assertEqual(robot.frames, [])
+        self.assertIs(pilot.media, previous_media)
+        self.assertFalse(previous_media.stopped)
+
+    def test_display_is_rejected_while_pilot_is_moving(self):
+        pilot = Pilot("127.0.0.1")
+        pilot.phase, pilot.mode = "active", PILOT_MODE
+        pilot.moving = True
+        with self.assertRaisesRegex(ValueError, "zakończenie poprzedniej komendy"):
+            pilot.submit("blockly-display", {
+                "content_type": "image/jpeg", "data": b"\xff\xd8\xffexample\xff\xd9",
+            })
+        self.assertIsNone(pilot.pending)
 
     def test_display_rejects_mislabeled_data_without_queueing(self):
         pilot = Pilot("127.0.0.1")
