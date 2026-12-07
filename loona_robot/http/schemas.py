@@ -41,6 +41,10 @@ class Brightness(Input):
     level: int
 
 
+class BlocklyEarLights(Input):
+    enabled: bool
+
+
 class Pose(OperatorCommand):
     axis: PoseAxis
     position: int
@@ -200,6 +204,7 @@ class Capabilities(BaseModel):
     pose: dict[PoseAxis, PoseRange]
     brightness: BrightnessRange
     shows: list[ShowNumber]
+    blockly_display: bool = False
     media: MediaCapabilities
 
 

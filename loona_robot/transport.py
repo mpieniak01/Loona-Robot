@@ -166,6 +166,14 @@ class Reader:
         self.authenticated = result.get("res") is True
         return result
 
+    def program_addresses(self):
+        """Use the local interface and peer of the authenticated connection."""
+        if not self.authenticated or self._stream is None:
+            raise ValueError("Blockly wymaga uwierzytelnionej sesji Loony.")
+        local, peer = self._stream.getsockname(), self._stream.getpeername()
+        local_ip = f"{local[0]}%{local[3]}" if len(local) == 4 and local[3] else local[0]
+        return local_ip, peer[0]
+
     def request_readings(self, *, mode=False, details=False):
         if mode:
             self.send(protocol.COMM_CURRENT_MODE)

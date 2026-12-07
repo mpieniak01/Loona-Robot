@@ -159,6 +159,7 @@ class ApiContractTest(unittest.TestCase):
             "/movements": ("post",),
             "/actions": ("post",),
             "/brightness": ("post",),
+            "/blockly/display": ("post",),
             "/pose": ("post",),
             "/shows": ("post",),
             "/stop": ("post",),
@@ -180,9 +181,31 @@ class ApiContractTest(unittest.TestCase):
                          {"make-a-face", "shy", "raise-head", "lower-head"})
         self.assertEqual(capabilities["pose"]["head"], {"min": 100, "max": 1300, "home": 400})
         self.assertEqual(capabilities["brightness"], {"min": 10, "max": 100})
+        self.assertTrue(capabilities["blockly_display"])
         self.assertEqual(capabilities["shows"], [101, 201, 301, 401])
         self.assertEqual(capabilities["media"], {"video": True, "listen": True, "talk": True})
         self.assertEqual(self.pilot.calls, [])
+
+    def test_display_upload_uses_operation_contract_and_bounds_content(self):
+        path = ROOT + "/blockly/display"
+        for media_type in ("image/jpeg", "video/mp4"):
+            with self.subTest(media_type=media_type):
+                code, headers, operation = self.request("POST", path, b"example", content_type=media_type)
+                self.assertEqual(code, 202)
+                self.assertEqual(self.pilot.calls[-1], (
+                    "blockly-display", {"content_type": media_type, "data": b"example"},
+                ))
+                self.assertEqual(headers["Location"], ROOT + "/operations/" + operation["id"])
+        calls = len(self.pilot.calls)
+        for media_type, data, expected in (
+            ("application/octet-stream", b"example", 415),
+            ("video/mp4", b"", 422),
+            ("image/jpeg", b"x" * (8 * 1024 * 1024 + 1), 413),
+        ):
+            with self.subTest(expected=expected):
+                code, _, _ = self.request("POST", path, data, content_type=media_type)
+                self.assertEqual(code, expected)
+        self.assertEqual(len(self.pilot.calls), calls)
 
     def test_commands_return_location_and_preserve_pilot_action_mapping(self):
         cases = (

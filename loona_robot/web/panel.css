@@ -268,9 +268,12 @@ h2 { font-size: 1.06rem; line-height: 1.25; letter-spacing: -.02em; }
 .pose-controls output, .brightness-control output { font-variant-numeric: tabular-nums; }
 .brightness-control:not([hidden]) { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 0 17px 10px; }
 .brightness-control input { grid-column: 1 / -1; width: 100%; }
-.dance-form { display: grid; gap: 7px; margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--border); }
-.dance-form label, #note-form label { font-size: .875rem; font-weight: 650; }
-.dance-form select { min-width: 76px; }
+.action-form { display: grid; gap: 7px; margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--border); }
+.action-form label, #note-form label { font-size: .875rem; font-weight: 650; }
+.action-form select { min-width: 76px; }
+#display-file { width: 100%; font: inherit; }
+#display-status:empty { display: none; }
+#display-status[data-level="error"] { color: light-dark(#922339, #ff9aab); }
 
 .journal-card { grid-column: 1 / -1; }
 .journal-body { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 20px; padding: 0 17px 17px; }

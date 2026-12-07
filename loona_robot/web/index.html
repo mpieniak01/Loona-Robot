@@ -163,7 +163,15 @@
               <input id="pose-right-ear" data-pose-axis="right-ear" type="range">
             </div>
           </fieldset>
-          <form id="dance-form" class="dance-form">
+          <form id="display-form" class="action-form" hidden>
+            <label for="display-file">Obraz lub film na ekran Loony</label>
+            <input id="display-file" type="file" accept=".jpg,.jpeg,.mp4,image/jpeg,video/mp4" disabled>
+            <div class="button-row">
+              <button type="submit" class="button" id="display-send" disabled>Wyświetl na Loonie</button>
+            </div>
+            <span class="secondary" id="display-status" role="status"></span>
+          </form>
+          <form id="dance-form" class="action-form">
             <label for="show-number">Pokaz talentów</label>
             <div class="button-row">
               <select id="show-number" aria-label="Wariant pokazu talentów" disabled></select>
