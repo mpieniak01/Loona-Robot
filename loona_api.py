@@ -251,7 +251,7 @@ def stream_frames(video):
         yield header.encode("ascii") + jpeg + b"\r\n"
 
 
-def create_app(pilot, setup=None):
+def create_app(pilot, setup=None, *, status_only=False):
     @asynccontextmanager
     async def lifespan(_app):
         yield
@@ -357,6 +357,9 @@ def create_app(pilot, setup=None):
     @router.get("/capabilities", response_model=Capabilities, tags=["Stan"])
     def get_capabilities():
         """Dostępne kierunki, gotowe akcje, warianty pokazu i rodzaje mediów."""
+        if status_only:
+            return {"movements": [], "actions": [], "shows": [],
+                    "media": {"video": False, "listen": False, "talk": False}}
         return {"movements": list(MOVEMENT_COMMANDS),
                 "actions": [{"id": "make-a-face", "label": "Zrób minę"},
                             {"id": "shy", "label": "Zawstydzenie"}],
@@ -632,14 +635,34 @@ def main(argv=None):
             print(fingerprint_for(verify_host(args.host)))
             return 0
 
-        profile = config.get("account")
-        try:
-            sdk = client_sdk()
-            if not valid_profile(profile):
-                profile = load_profile(config.get("profile", sdk.PROFILE))
-        except SetupError:
-            profile = None
-        setup = Setup(args.config, host=host, pin=pin, profile=profile, sdk_dir=sdk_dir)
+        status_only = "tls" in config
+        if status_only:
+            from loona_native_panel import NativePanel
+            from loona_status import configured_profile, prepare_connection
+
+            if args.command == "setup":
+                raise ValueError("Native status mode uses the saved profile and settings in the config file.")
+            tls_values = config["tls"]
+            if not isinstance(tls_values, dict) or set(tls_values) != {"ca", "client_cert", "client_key"}:
+                raise ValueError("Set ca, client_cert and client_key in the [tls] section.")
+            if any(not isinstance(value, str) or not value.strip() for value in tls_values.values()):
+                raise ValueError("TLS settings must be local file paths.")
+            tls = {key: args.config.parent / Path(os.path.expandvars(value)).expanduser()
+                   for key, value in tls_values.items()}
+            profile = configured_profile(args.config, config)
+            prepare_connection(host, pin, profile, **tls)
+            pilot = NativePanel(host, pin, profile, tls)
+            setup = None
+        else:
+            profile = config.get("account")
+            try:
+                sdk = client_sdk()
+                if not valid_profile(profile):
+                    profile = load_profile(config.get("profile", sdk.PROFILE))
+            except SetupError:
+                profile = None
+            setup = Setup(args.config, host=host, pin=pin, profile=profile, sdk_dir=sdk_dir)
+            pilot = setup
         if args.command == "setup":
             setup_terminal(setup, args.lang)
         url = f"http://127.0.0.1:{args.port}/"
@@ -662,7 +685,7 @@ def main(argv=None):
                 ]))
                 stack.callback(lambda: browser.terminate() if browser.poll() is None else None)
             print(f"Panel Loona · {url}\nDokumentacja API · {url}docs", flush=True)
-            uvicorn.run(create_app(setup, setup), host="127.0.0.1", port=args.port, access_log=False,
+            uvicorn.run(create_app(pilot, setup, status_only=status_only), host="127.0.0.1", port=args.port, access_log=False,
                         proxy_headers=False,
                         timeout_graceful_shutdown=5)
     except (OSError, ValueError, EOFError) as error:

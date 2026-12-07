@@ -195,7 +195,8 @@ function render() {
   connection.dataset.tone = !connected ? "error" : active ? "active" : idle ? "" : "working";
   writeText(session, phase && phase !== "idle" && phase !== "reading" ? tr("Zamknij sesję") : tr("Otwórz sesję"));
   const needsSetup = configuration?.configured === false;
-  session.disabled = !connected || needsSetup || phase === "reading" || waiting.has("session");
+  session.disabled = !connected || needsSetup || phase === "reading" || waiting.has("session") ||
+    (idle && !capabilities?.movements?.length);
   byId("read-state").disabled = needsSetup || !(idle || active) || !!busy;
   byId("stop").disabled = !phase || phase === "idle" || phase === "reading" || waiting.has("stop");
   writeText(byId("drive-state"), !connected || phase !== "active" ? tr("Stan kół nieznany") :
@@ -344,7 +345,7 @@ function escape(event) {
 
 byId("session").onclick = () => execute("session", () => state.phase === "idle" ?
   request("/pilot", "POST") : request("/pilot", "DELETE"));
-byId("read-state").onclick = () => execute("refresh", () => request("/status/refresh", "POST"));
+byId("read-state").onclick = () => execute("refresh", () => request("/status/refresh", "POST", undefined, 18000));
 byId("stand").onclick = () => execute("command", () => request("/actions", "POST", {
   action: "stand", operator_ready: ready.checked,
 }));

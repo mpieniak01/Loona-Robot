@@ -120,6 +120,8 @@ Invoke-RestMethod "$loonaApi/status"
 
 ### Standalone status client
 
+To use the native status client from the web panel, add a `[tls]` section to `loona.local.toml` with local file paths for `ca`, `client_cert` and `client_key`. Start the panel normally and select **Read status**. This mode supports monitoring only and uses the same saved profile and fingerprint as the CLI.
+
 `loona_status` uses the Python standard library. It reads the battery, firmware and operating mode without opening the pilot. Use your saved account profile and verified device fingerprint in `loona.local.toml`, a trusted device CA, and a client certificate and key authorized for your installation.
 
 ```powershell

@@ -123,6 +123,8 @@ Odczyt stanu odpytywany poza sesją pilota nie przełącza robota na sterowanie.
 
 ### Samodzielny klient odczytu stanu
 
+Aby użyć własnego klienta w panelu WWW, dodaj do `loona.local.toml` sekcję `[tls]` z lokalnymi ścieżkami `ca`, `client_cert` i `client_key`. Uruchom panel i wybierz **Odczytaj stan**. Ten tryb służy wyłącznie do odczytu i korzysta z tego samego profilu i odcisku co CLI.
+
 `loona_status` używa biblioteki standardowej Pythona. Odczytuje baterię, firmware i tryb bez uruchamiania pilota. Potrzebuje zapisanego profilu konta i zweryfikowanego odcisku robota w `loona.local.toml`, zaufanego CA urządzenia oraz certyfikatu klienta z kluczem dla Twojej instalacji.
 
 ```powershell
