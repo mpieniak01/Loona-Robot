@@ -27,7 +27,7 @@ class MediaSignalingTest(unittest.TestCase):
             "session_type": 0, "session_id": "1234567890", "result": False, "webrtc_status": -1,
         })
 
-    def test_sdp_offer_encodes_literal_line_endings(self):
+    def test_sdp_offer_preserves_line_endings_through_json(self):
         self.session.send_browser_message({"type": "offer", "sdp": "v=0\r\nm=audio\r\n"})
         command, payload = self.robot.send.call_args.args
         self.assertEqual(command, 100900)
@@ -37,7 +37,7 @@ class MediaSignalingTest(unittest.TestCase):
         self.assertEqual(envelope["senderClientId"], "local-client")
         self.assertEqual(envelope["recipientClientId"], "")
         self.assertEqual(json.loads(envelope["messagePayload"]), {
-            "type": "offer", "sdp": r"v=0\r\nm=audio\r\n",
+            "type": "offer", "sdp": "v=0\r\nm=audio\r\n",
         })
 
     def test_sdp_answer_and_ice_reach_the_browser(self):

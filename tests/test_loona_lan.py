@@ -154,6 +154,115 @@ class LanTest(unittest.TestCase):
                     p.ints32(100, 0, 0, 400, 400, 1200, 1200),
                 ])
 
+    def test_head_actions_set_position_without_changing_drive_or_stop_frames(self):
+        p = self.protocol
+        robot = self.authenticated_reader()
+        robot.mode, robot.posture = self.lan.PILOT_MODE, 50000
+        pilot = self.pilot()
+        pilot.phase, pilot.mode, pilot.posture = "active", robot.mode, robot.posture
+        now = 0.0
+        raised = pilot.submit("raise-head", {"observed_ready": True})
+        lowered = None
+
+        def receive(_matches, delay):
+            nonlocal now, lowered
+            now += delay
+            if len(self.drive_frames()) == 1 and lowered is None:
+                lowered = pilot.submit("lower-head", {"observed_ready": True})
+            elif len(self.drive_frames()) == 2 and pilot.operation(lowered["id"])["state"] == "completed":
+                if not pilot.moving and pilot.pending is None:
+                    pilot.submit("forward-stop", {"observed_ready": True})
+            elif len(self.drive_frames()) >= 4:
+                pilot.submit("close", {})
+
+        with (patch.object(self.panel.time, "monotonic", lambda: now),
+              patch.object(robot, "receive_until", side_effect=receive)):
+            pilot.drive_session(robot)
+        self.assertEqual(pilot.operation(raised["id"])["state"], "completed")
+        self.assertEqual(pilot.operation(lowered["id"])["state"], "completed")
+        self.assertEqual(self.drive_frames(), [
+            p.ints32(100, 0, 0, 700, 700, 1200, 1200),
+            p.ints32(100, 0, 0, 400, 400, 1200, 1200),
+            p.ints32(100, 40, 270, 400, 400, 1200, 1200),
+            p.ints32(100, 0, 0, 400, 400, 1200, 1200),
+        ])
+
+    def test_pose_moves_each_axis_independently_and_checks_range(self):
+        p = self.protocol
+        robot = self.authenticated_reader()
+        robot.mode, robot.posture = self.lan.PILOT_MODE, 50000
+        pilot = self.pilot()
+        pilot.phase, pilot.mode, pilot.posture = "active", robot.mode, robot.posture
+        with self.assertRaisesRegex(ValueError, "zakresu"):
+            pilot.submit("pose", {"axis": "head", "position": 1301, "observed_ready": True})
+        now = 0.0
+        requests = iter((("head", 1300), ("left-ear", 600), ("right-ear", 2400), ("head", 100)))
+
+        def queue_next():
+            next_request = next(requests, None)
+            if next_request is None:
+                pilot.submit("stop", {})
+            else:
+                axis, position = next_request
+                pilot.submit("pose", {"axis": axis, "position": position, "observed_ready": True})
+
+        def receive(_matches, delay):
+            nonlocal now
+            now += delay
+            if len(self.drive_frames()) < 5:
+                queue_next()
+            else:
+                pilot.submit("close", {})
+
+        queue_next()
+        with (patch.object(self.panel.time, "monotonic", lambda: now),
+              patch.object(robot, "receive_until", side_effect=receive)):
+            pilot.drive_session(robot)
+        self.assertEqual(self.drive_frames(), [
+            p.ints32(100, 0, 0, 1300, 1300, 1200, 1200),
+            p.ints32(100, 0, 0, 1300, 1300, 600, 1200),
+            p.ints32(100, 0, 0, 1300, 1300, 600, 2400),
+            p.ints32(100, 0, 0, 100, 100, 600, 2400),
+            p.ints32(100, 0, 0, 400, 400, 1200, 1200),
+        ])
+        self.assertEqual(pilot.status()["pose"], {"head": 400, "left-ear": 1200, "right-ear": 1200})
+
+
+    def test_brightness_requires_readback_and_never_uses_a_drive_frame(self):
+        p = self.protocol
+        robot = self.authenticated_reader()
+        robot.mode, robot.posture = self.lan.PILOT_MODE, 50000
+        pilot = self.pilot()
+        pilot.phase, pilot.mode, pilot.posture = "active", robot.mode, robot.posture
+        with self.assertRaisesRegex(ValueError, "zakresu"):
+            pilot.submit("brightness", {"level": 0})
+        operation = pilot.submit("brightness", {"level": 46})
+        now = 0.0
+        received = False
+        reply = p.Frame(p.SYSTEM_SETTING, p.int32(p.SYSTEM_SETTING_GET_INFO) + b'{"brightness":"46"}')
+
+        def receive(matches, delay):
+            nonlocal now, received
+            now += delay
+            if received:
+                self.assertEqual(self.drive_frames(), [])
+                pilot.submit("close", {})
+            else:
+                self.assertEqual(pilot.operation(operation["id"])["state"], "sent")
+                robot._record_telemetry(reply)
+                matches(reply)
+                received = True
+
+        with (patch.object(self.panel.time, "monotonic", lambda: now),
+              patch.object(robot, "receive_until", side_effect=receive)):
+            pilot.drive_session(robot)
+        self.assertEqual([frame.body for frame in self.commands if frame.command == p.SYSTEM_SETTING], [
+            p.int32(p.SYSTEM_SETTING_BRIGHTNESS) + b"\x2e\x00",
+            p.int32(p.SYSTEM_SETTING_GET_INFO),
+        ])
+        self.assertEqual(pilot.status()["readings"]["brightness"], 46)
+        self.assertEqual(pilot.operation(operation["id"])["state"], "confirmed")
+
     def test_panel_turns_follow_left_joystick_and_can_be_stopped_early(self):
         p = self.protocol
         for action, samples, interrupt in (

@@ -16,6 +16,8 @@ Loona-Robot is an independent, unofficial project for the KEYi Loona robot. Its 
 
 *The Windows panel shown with example device readings.*
 
+In an active pilot session, set head pitch and each ear independently. The screen brightness control supports `10–100` and checks the value reported by Loona. On firmware `1.5.22`, writing `0` returned `10`. The position sliders use protocol units.
+
 Tested with Loona firmware `1.5.22`. [MIT license](LICENSE)
 
 ## Panel, sign-in, and dependencies

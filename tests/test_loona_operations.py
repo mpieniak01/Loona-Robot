@@ -10,6 +10,7 @@ class Robot:
         self.mode = mode
         self.posture = 50000
         self.battery, self.firmware, self.volume = 56, "1.5.22", 16
+        self.brightness = None
         self.frames = []
 
     def steer(self, angle=None, *, speed=None):

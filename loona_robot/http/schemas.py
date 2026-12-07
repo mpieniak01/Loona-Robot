@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
 Direction = Literal["forward", "backward", "left", "right"]
+PoseAxis = Literal["head", "left-ear", "right-ear"]
 ShowNumber = Literal[101, 201, 301, 401]
 Phase = Literal["idle", "reading", "connecting", "active", "dance-starting", "dancing"]
 MediaPhase = Literal["connecting", "accepted", "connected"]
@@ -33,7 +34,16 @@ class Movement(OperatorCommand):
 
 
 class Action(OperatorCommand):
-    action: Literal["stand", "make-a-face", "shy"]
+    action: Literal["stand", "make-a-face", "shy", "raise-head", "lower-head"]
+
+
+class Brightness(Input):
+    level: int
+
+
+class Pose(OperatorCommand):
+    axis: PoseAxis
+    position: int
 
 
 class Show(OperatorCommand):
@@ -126,6 +136,7 @@ class Readings(BaseModel):
     battery: int | None
     firmware: str | None
     volume: int | None
+    brightness: int | None = None
     mode: int | None
     posture: int | None
     time: datetime
@@ -158,10 +169,11 @@ class Status(BaseModel):
     media: MediaStatus | None
     events: list[Event]
     drive_state: Literal["unknown", "moving", "stop_sent"]
+    pose: dict[PoseAxis, int] | None = None
 
 
 class Preset(BaseModel):
-    id: Literal["make-a-face", "shy"]
+    id: Literal["make-a-face", "shy", "raise-head", "lower-head"]
     label: str
 
 
@@ -171,9 +183,22 @@ class MediaCapabilities(BaseModel):
     talk: bool
 
 
+class PoseRange(BaseModel):
+    min: int
+    max: int
+    home: int
+
+
+class BrightnessRange(BaseModel):
+    min: int
+    max: int
+
+
 class Capabilities(BaseModel):
     movements: list[Direction]
     actions: list[Preset]
+    pose: dict[PoseAxis, PoseRange]
+    brightness: BrightnessRange
     shows: list[ShowNumber]
     media: MediaCapabilities
 

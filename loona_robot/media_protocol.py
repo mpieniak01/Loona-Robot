@@ -44,8 +44,8 @@ def decode_message(payload):
 
 
 def encode_offer(sdp):
-    lines = sdp.replace("\r\n", "\n").split("\n")
-    return json_message({"type": "offer", "sdp": _SDP_LINE_END.join(lines)})
+    # JSON escapes line endings on the wire and the robot decodes them once.
+    return json_message({"type": "offer", "sdp": sdp})
 
 
 def decode_sdp(sdp):

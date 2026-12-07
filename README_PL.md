@@ -16,6 +16,8 @@ Loona-Robot to niezależny, nieoficjalny projekt dla robota KEYi Loona. Lokalne 
 
 *Panel na Windowsie z przykładowym odczytem stanu robota.*
 
+W aktywnej sesji pilota można ustawić pochylenie głowy i każde ucho osobno. Suwak jasności ekranu obsługuje `10–100` i odczytuje wartość ustawioną przez Loonę. Przy próbie z `0` firmware `1.5.22` zwrócił `10`. Suwaki pozycji używają jednostek protokołu.
+
 Sprawdzone z firmware Loony `1.5.22`. [Licencja MIT](LICENSE)
 
 ## Panel, logowanie i zależności

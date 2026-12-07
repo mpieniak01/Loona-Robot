@@ -18,10 +18,21 @@ from .media import CameraSession, Video, wrtc
 
 PANEL_TIMEOUT = 30
 READINGS_INTERVAL = 15
+BRIGHTNESS_MIN = 10
+BRIGHTNESS_MAX = 100
 OPERATIONS_LIMIT = 150
 PRESET_ACTIONS = {
     "make-a-face": (21, "Zrób minę", 5),
     "shy": (20, "Zawstydzenie", 5),
+}
+HEAD_ACTIONS = {
+    "raise-head": (700, "Podnieś głowę"),
+    "lower-head": (PILOT_POSE["left_waist"], "Opuść głowę"),
+}
+POSE_AXES = {
+    "head": (("left_waist", "right_waist"), 100, 1300, "Pozycja głowy"),
+    "left-ear": (("left_ear",), 600, 2400, "Lewe ucho"),
+    "right-ear": (("right_ear",), 600, 2400, "Prawe ucho"),
 }
 DANCES = (101, 201, 301, 401)
 TERMINAL_STATES = {"completed", "cancelled", "failed"}
@@ -99,6 +110,7 @@ class Pilot:
         self.phase = "idle"
         self.mode = self.posture = None
         self.drive_state = "unknown"
+        self.pose = PILOT_POSE.copy()
         self.moving = False
         self.pending = None
         self.closing_operation = None
@@ -135,6 +147,8 @@ class Pilot:
                     if self.readings is not None else None,
                     "dances": DANCES,
                     "drive_state": self.drive_state,
+                    "pose": {axis: self.pose[fields[0]] for axis, (fields, _, _, _) in POSE_AXES.items()}
+                    if self.phase == "active" else None,
                     "media": self.media.status() if self.media else None}
 
     def refresh_session(self, identifier):
@@ -178,7 +192,7 @@ class Pilot:
 
     def update_readings(self, robot, *, received=False):
         readings = {"battery": robot.battery, "firmware": robot.firmware, "volume": robot.volume,
-                    "mode": robot.mode, "posture": robot.posture}
+                    "brightness": robot.brightness, "mode": robot.mode, "posture": robot.posture}
         if all(value is None for value in readings.values()):
             return
         changed = self.readings is None or any(self.readings[key] != value for key, value in readings.items())
@@ -233,6 +247,7 @@ class Pilot:
                 self.phase = "reading" if read_only else "dance-starting" if dance else "connecting"
                 self.mode = self.posture = None
                 self.drive_state = "unknown"
+                self.pose = PILOT_POSE.copy()
                 self.last_seen = time.monotonic()
                 label = {"open": "Otwieranie sesji pilota", "read-state": "Odczyt stanu",
                          "dance": f"Otwieranie pokazu {dance}"}[action]
@@ -244,17 +259,36 @@ class Pilot:
                                                name="loona-pilot", daemon=True)
                 self.worker.start()
                 return operation.copy()
-            if action not in MOVEMENTS and action not in PRESET_ACTIONS and action != "stand":
+            if (action not in MOVEMENTS and action not in PRESET_ACTIONS and action not in HEAD_ACTIONS
+                    and action not in ("stand", "pose", "brightness")):
                 raise ValueError("Nieznana akcja.")
             if self.phase != "active" or self.mode != PILOT_MODE or self.pending or self.moving:
                 raise ValueError("Poczekaj na gotową sesję i zakończenie poprzedniej komendy.")
-            if self.posture == 40000 and action != "stand":
+            if self.posture == 40000 and action not in ("stand", "brightness"):
                 raise ValueError("Loona zgłosiła złożoną postawę. Najpierw użyj przycisku Wstań.")
             if action == "stand" and self.posture != 40000:
                 raise ValueError("Przycisk Wstań jest dostępny po sygnale 40000.")
+            if action == "brightness":
+                level = message.get("level")
+                if type(level) is not int or not BRIGHTNESS_MIN <= level <= BRIGHTNESS_MAX:
+                    raise ValueError(f"Wybierz jasność z zakresu {BRIGHTNESS_MIN}–{BRIGHTNESS_MAX}.")
+                self.pending = self.new_operation(action)
+                self.pending["level"] = level
+                return self.pending.copy()
             if message.get("observed_ready") is not True:
                 raise ValueError("Potwierdź gotowość robota i wolne miejsce.")
-            self.pending = self.new_operation(action)
+            if action == "pose":
+                axis = message.get("axis")
+                position = message.get("position")
+                if axis not in POSE_AXES:
+                    raise ValueError("Wybierz głowę lub jedno ucho.")
+                _, minimum, maximum, _ = POSE_AXES[axis]
+                if type(position) is not int or not minimum <= position <= maximum:
+                    raise ValueError(f"Wybierz pozycję z zakresu {minimum}–{maximum}.")
+                self.pending = self.new_operation(action)
+                self.pending.update(axis=axis, position=position)
+            else:
+                self.pending = self.new_operation(action)
             return self.pending.copy()
 
     def submit_interrupt(self, action):
@@ -451,16 +485,25 @@ class Pilot:
         preset_running = False
         next_readings = time.monotonic() + 1
         travel = standing = refresh = opening_media = command = media_command = None
-        refresh_deadline = standing_deadline = 0.0
+        refresh_deadline = standing_deadline = brightness_deadline = 0.0
+        brightness_change = None
         refreshed = set()
         failed = False
 
         def receive(frame):
+            nonlocal brightness_change
             if frame.command in READING_COMMANDS:
                 with self.lock:
                     self.update_readings(robot, received=True)
                 refreshed.add(frame.command)
             with self.lock:
+                if (brightness_change and frame.command == protocol.SYSTEM_SETTING
+                        and frame.body.startswith(protocol.int32(protocol.SYSTEM_SETTING_GET_INFO))
+                        and robot.brightness == brightness_change["level"]):
+                    detail = f"Jasność ekranu · Loona potwierdziła {robot.brightness}"
+                    self.set_operation(brightness_change, "confirmed", detail)
+                    self.log(detail)
+                    brightness_change = None
                 stopping = self.media_stopping
                 if stopping:
                     command, data = stopping.parse(frame)
@@ -480,6 +523,8 @@ class Pilot:
                         self.log(f"Tryb zgłoszony przez Loonę · {self.mode}")
                     if self.posture != robot.posture:
                         self.posture = robot.posture
+                        if self.posture == 40000:
+                            self.pose = PILOT_POSE.copy()
                         self.log(f"Zdarzenie postawy · {self.posture}")
                     self.update_readings(robot)
                     if standing and robot.posture == 50000:
@@ -495,6 +540,9 @@ class Pilot:
                             else:
                                 self.set_operation(refresh, "failed", "Brak odpowiedzi na odczyt stanu.")
                             refresh = None
+                    if brightness_change and now >= brightness_deadline:
+                        self.set_operation(brightness_change, "failed", "Loona nie potwierdziła ustawienia jasności.")
+                        brightness_change = None
                     command, self.pending = self.pending, None
                     action = command["action"] if command else None
                     expired = now - self.last_seen > PANEL_TIMEOUT
@@ -561,7 +609,15 @@ class Pilot:
                     if action == "read-state":
                         with self.lock:
                             self.set_operation(refresh, "sent", "Wysłano zapytania o stan.")
-                if action == "stand" and robot.posture == 40000:
+                if action == "brightness":
+                    with self.lock:
+                        self.set_operation(brightness_change, "cancelled", "Zastąpiono ustawienie jasności.")
+                        brightness_change, brightness_deadline = command, now + 4
+                    robot.set_brightness(command["level"])
+                    robot.request_system_info()
+                    with self.lock:
+                        self.set_operation(brightness_change, "sent", "Wysłano ustawienie jasności.")
+                elif action == "stand" and robot.posture == 40000:
                     with self.lock:
                         self.set_operation(standing, "cancelled", "Zastąpiono nowym żądaniem wstania.")
                     standing, standing_deadline = command, now + 8
@@ -569,6 +625,23 @@ class Pilot:
                     with self.lock:
                         self.set_operation(standing, "sent", "Wysłano żądanie wstania.")
                         self.log("Wysłano Wstań · oczekiwanie na zdarzenie 50000")
+                elif (action == "pose" or action in HEAD_ACTIONS) and not interrupted and not deadline:
+                    if action == "pose":
+                        axis, target = command["axis"], command["position"]
+                        fields, _, _, label = POSE_AXES[axis]
+                    else:
+                        target, label = HEAD_ACTIONS[action]
+                        fields = POSE_AXES["head"][0]
+                    pose = {**self.pose, **dict.fromkeys(fields, target)}
+                    robot.drive(speed=0, radian=0, **pose)
+                    detail = (f"{label} · wysłano pozycję {target} · prędkość kół 0"
+                              f" · głowa {pose['left_waist']} · lewe ucho {pose['left_ear']}"
+                              f" · prawe ucho {pose['right_ear']}")
+                    with self.lock:
+                        self.pose = pose
+                        self.drive_state = "stop_sent"
+                        self.set_operation(command, "completed", detail)
+                        self.log(detail)
                 elif start_move and action in PRESET_ACTIONS:
                     number, label, seconds = PRESET_ACTIONS[action]
                     preset_running = True
@@ -599,7 +672,7 @@ class Pilot:
                                   f"plan {int(PULSE_SECONDS * 1000)} ms")
                     with self.lock:
                         self.log(f"Rozpoczęto {label} · 100 · {detail}")
-                elif action in {*MOVEMENTS, *PRESET_ACTIONS, "stand"}:
+                elif action in {*MOVEMENTS, *PRESET_ACTIONS, *HEAD_ACTIONS, "stand", "pose"}:
                     with self.lock:
                         self.set_operation(command, "cancelled", "Stan robota zmienił się przed wysłaniem.")
                 if turn_steps and turn_steps[0][0] <= now:
@@ -658,7 +731,7 @@ class Pilot:
         except (OSError, ValueError, TypeError) as error:
             failed = True
             with self.lock:
-                for operation in (command, travel, standing, refresh, opening_media, media_command):
+                for operation in (command, travel, standing, refresh, opening_media, media_command, brightness_change):
                     self.set_operation(operation, "failed", str(error))
                 self.set_operation(self.closing_operation, "failed", str(error))
             raise
@@ -672,7 +745,7 @@ class Pilot:
                 with self.lock:
                     if failed:
                         self.drive_state = "unknown"
-                    for operation in (standing, refresh, opening_media):
+                    for operation in (standing, refresh, opening_media, brightness_change):
                         self.set_operation(operation, "cancelled", "Sesja się zakończyła.")
 
     def stop_wheels(self, robot, *, cancel_action=False):
@@ -683,6 +756,7 @@ class Pilot:
             robot.steer()
         with self.lock:
             self.moving = False
+            self.pose = PILOT_POSE.copy()
             self.drive_state = "stop_sent"
             self.log(f"Wysłano STOP · 100 · prędkość 0 · kąt 0 · "
                      f"pozycja {PILOT_POSE['left_waist']}/{PILOT_POSE['right_waist']} · "

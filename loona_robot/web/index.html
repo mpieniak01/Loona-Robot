@@ -131,7 +131,11 @@
           <h2 id="state-heading">Stan Loony</h2>
           <span class="secondary" id="sample-time">Czeka na odczyt</span>
         </div>
-        <dl class="metrics">
+          <div class="brightness-control" id="brightness-control" hidden>
+            <label for="brightness">Jasność ekranu</label><output for="brightness">—</output>
+            <input id="brightness" type="range" disabled>
+          </div>
+          <dl class="metrics">
           <div><dt>Bateria</dt><dd id="battery">—</dd></div>
           <div><dt>Tryb</dt><dd id="mode">—</dd></div>
           <div><dt>Postawa</dt><dd id="posture">—</dd></div>
@@ -144,13 +148,28 @@
         <div class="card-header"><h2 id="actions-heading">Akcje i pokazy</h2></div>
         <div class="card-body">
           <div class="button-row" id="presets" role="group" aria-label="Gotowe akcje"></div>
+          <fieldset id="pose-controls" class="pose-controls" hidden disabled>
+            <legend>Głowa i uszy</legend>
+            <div class="pose-axis">
+              <label for="pose-head">Pozycja głowy</label><output for="pose-head"></output>
+              <input id="pose-head" data-pose-axis="head" type="range">
+            </div>
+            <div class="pose-axis">
+              <label for="pose-left-ear">Lewe ucho</label><output for="pose-left-ear"></output>
+              <input id="pose-left-ear" data-pose-axis="left-ear" type="range">
+            </div>
+            <div class="pose-axis">
+              <label for="pose-right-ear">Prawe ucho</label><output for="pose-right-ear"></output>
+              <input id="pose-right-ear" data-pose-axis="right-ear" type="range">
+            </div>
+          </fieldset>
           <form id="dance-form" class="dance-form">
             <label for="show-number">Pokaz talentów</label>
             <div class="button-row">
               <select id="show-number" aria-label="Wariant pokazu talentów" disabled></select>
               <button type="submit" class="button" id="show-start" disabled>Rozpocznij pokaz</button>
             </div>
-            <span class="secondary" id="show-help">Pokaz otwiera własną sesję robota.</span>
+            <span class="secondary" id="show-help">Po kliknięciu panel połączy się z Looną i poczeka na potwierdzenie trybu pokazu.</span>
           </form>
         </div>
       </section>

@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import struct
 import os
 from pathlib import Path
 import time
@@ -40,7 +41,7 @@ class Reader:
         self._decoder = protocol.FrameDecoder()
         self.authenticated = False
         self.next_heartbeat = 0.0
-        self.battery = self.mode = self.posture = self.firmware = self.volume = None
+        self.battery = self.mode = self.posture = self.firmware = self.volume = self.brightness = None
 
     def _ssl_context(self):
         if not self.tls:
@@ -57,7 +58,7 @@ class Reader:
         ):
             raise ValueError("Odcisk urządzenia nie zgadza się z lokalną konfiguracją.")
 
-        self.battery = self.mode = self.posture = self.firmware = self.volume = None
+        self.battery = self.mode = self.posture = self.firmware = self.volume = self.brightness = None
         self._decoder = protocol.FrameDecoder()
         self._stream = stream
         self.pulse()
@@ -94,13 +95,15 @@ class Reader:
         elif command == protocol.SYSTEM_SETTING and body.startswith(protocol.int32(protocol.SYSTEM_SETTING_GET_INFO)):
             try:
                 values = json.loads(body[4:])
-                volume = values.get("volume") if isinstance(values, dict) else None
             except (ValueError, RecursionError):
                 return
-            if isinstance(volume, str) and len(volume) <= 3 and volume.isascii() and volume.isdecimal():
-                volume = int(volume)
-            if type(volume) is int and 0 <= volume <= 100:
-                self.volume = volume
+            if isinstance(values, dict):
+                for key in ("volume", "brightness"):
+                    value = values.get(key)
+                    if isinstance(value, str) and len(value) <= 3 and value.isascii() and value.isdecimal():
+                        value = int(value)
+                    if type(value) is int and 0 <= value <= 100:
+                        setattr(self, key, value)
 
     def receive_until(self, matches, timeout):
         if self._stream is None:
@@ -158,7 +161,13 @@ class Reader:
         self.send(protocol.COMM_BATTERY)
         if details:
             self.send(protocol.COMM_ASK_VERSION)
-            self.send(protocol.SYSTEM_SETTING, protocol.int32(protocol.SYSTEM_SETTING_GET_INFO))
+            self.request_system_info()
+
+    def request_system_info(self):
+        self.send(protocol.SYSTEM_SETTING, protocol.int32(protocol.SYSTEM_SETTING_GET_INFO))
+
+    def set_brightness(self, level):
+        self.send(protocol.SYSTEM_SETTING, struct.pack("<ih", protocol.SYSTEM_SETTING_BRIGHTNESS, level))
 
     def ask_mode(self, timeout=5.0):
         return self.send_and_wait(protocol.COMM_CURRENT_MODE, timeout=timeout)
