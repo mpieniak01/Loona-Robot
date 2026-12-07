@@ -1,5 +1,7 @@
 # Loona-Robot
 
+**Obecne wydanie** wymaga `project_loona`, żeby panel WWW połączył się z robotem. Własny klient odczytu jest w trakcie prac. Przechodzi testy bez tej biblioteki, a fizyczny odczyt stanu nadal wymaga certyfikatu klienta akceptowanego przez Loonę.
+
 [![CI na Windows](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](requirements.txt)

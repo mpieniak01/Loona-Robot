@@ -1,5 +1,7 @@
 # Loona-Robot
 
+**Current release:** The web panel requires `project_loona` to connect to the robot. Our standalone status client is in development. It passes tests without that library, but a status read on a physical Loona still requires a client certificate accepted by the robot.
+
 [![Windows CI](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](requirements.txt)
