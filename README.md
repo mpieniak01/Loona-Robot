@@ -43,18 +43,12 @@ Internet access is needed to download packages. Node.js is used only for the Jav
 
 ## 3. Configure your Loona
 
-1. Pair the robot with your account in Hello Loona. Connect the robot and computer to the same local network. Find the robot's private IP address in your router's device list.
-2. Copy the example and edit the local configuration.
+1. Pair the robot with your account in Hello Loona. Connect the robot and computer to the same network. Find the robot's address in the router's device list.
+2. Prepare the local TLS files: a trusted CA, a client certificate accepted by Loona, and the matching private key. The table below lists the default paths. To use other paths, set them in the `[tls]` section of `loona.local.toml`. [Example configuration](loona.example.toml)
+3. Start the panel and open **Loona setup**. Enter the address, select **Inspect device**, and confirm the displayed fingerprint.
+4. Select a saved account or enter your Hello Loona region, email address, and password. To keep the settings between runs, select the option to save them before connecting. The panel verifies the account on the robot before saving its address, fingerprint, and profile to TOML.
 
-   ```powershell
-   Copy-Item loona.example.toml loona.local.toml
-   ```
-
-3. Set `host` and the verified SHA-256 fingerprint of the robot's **server certificate** in `certificate_sha256`.
-4. In `[tls]`, set the paths to the trusted CA (`ca`), a client certificate accepted by your robot (`client_cert`) and its matching private key (`client_key`). Keep these files outside the repository. The example uses `%LOCALAPPDATA%/LoonaRobot/tls`.
-5. Reuse the local profile for the linked account. The default is `%LOCALAPPDATA%/LoonaRobot/account.json`. To use another file, set the top-level `profile` path. You can also supply an `[account]` table with the existing `user_id`, `host` and `guide` values.
-
-The repository ships sample settings. You provide the TLS files, verified fingerprint and existing account profile. Pairing in Hello Loona is a separate step. The panel and terminal consume the saved profile and have no KEYi sign-in form. The third-party SDK is no longer required. [Example configuration](loona.example.toml)
+Use `.\start.ps1 -Setup` to complete setup in the terminal. The command `py -3.13 -m loona_api login` signs in to KEYi and saves a separate account profile. Use `py -3.13 -m loona_api fingerprint --host ADDRESS` to read the robot's fingerprint. Signing in to a new account requires access to the KEYi service. The password is only used for the sign-in request.
 
 ### Windows file locations
 
@@ -62,11 +56,11 @@ The repository ships sample settings. You provide the TLS files, verified finger
 | --- | --- |
 | `loona.local.toml` next to `start.ps1` | Robot address and fingerprint, plus paths to the files below. |
 | `%LOCALAPPDATA%\LoonaRobot\account.json` | Account authorization after TLS. Contains `user_id`, `host` and `guide`. |
-| `%LOCALAPPDATA%\LoonaRobot\tls\ca.pem` | CA used to verify the robot's certificate. |
+| `%LOCALAPPDATA%\LoonaRobot\tls\ca.pem` | CA used for TLS connections to Loona and KEYi. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.pem` | Client certificate presented to the robot. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.key` | Matching private key. Keep it local and restrict access to your Windows account. |
 
-Open the Windows user directory by entering `%LOCALAPPDATA%\LoonaRobot` in File Explorer. The TLS filenames above are defaults from the example. Your `[tls]` settings determine which files the app actually loads. If you already have a working profile, keep it when upgrading. Pairing the robot in Hello Loona does not create a Windows profile. A fresh setup needs the existing account metadata and an accepted client credential before it can connect.
+Open the Windows user directory by entering `%LOCALAPPDATA%\LoonaRobot` in File Explorer. To use a different JSON profile, set `profile` in TOML. An `[account]` section in TOML takes precedence over the JSON profile.
 
 ## 4. Start the panel
 

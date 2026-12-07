@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 import loona_protocol as protocol
-from loona_setup import valid_profile
+from loona_setup import device_address, valid_profile
 from loona_status import HEARTBEAT_INTERVAL, PORT, VERSION, prepare_tls
 
 
@@ -45,6 +45,7 @@ class Reader:
     def _ssl_context(self):
         if not self.tls:
             raise ValueError("Configure authorized client and device TLS files first.")
+        self.host = device_address(self.host)
         self.fingerprint, context = prepare_tls(self.host, self.fingerprint, **self.tls)
         return context
 

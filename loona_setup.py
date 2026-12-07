@@ -1,7 +1,24 @@
-"""Local account profile and pilot configuration."""
+"""First-run configuration shared by the local web panel and CLI."""
 
-from functools import partial
+from contextlib import contextmanager
+import hashlib
+import ipaddress
+from datetime import datetime
 import json
+import os
+from functools import partial
+from pathlib import Path
+import socket
+import ssl
+import tempfile
+import threading
+import time
+
+
+class SetupError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
 
 
 def load_profile(path):
@@ -19,12 +36,189 @@ def valid_profile(profile):
             and type(profile["guide"]) is int)
 
 
-def native_pilot(config_file, config, host, pin):
-    from loona_native_lan import Reader
-    from loona_pilot_panel import Pilot
-    from loona_status import configured_profile, configured_tls, prepare_connection
+def write_local(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file = tempfile.NamedTemporaryFile(dir=path.parent, encoding="utf-8", mode="w", delete=False)
+    temp = Path(file.name)
+    try:
+        with file:
+            file.write(content)
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
-    tls = configured_tls(config_file, config)
-    profile = configured_profile(config_file.resolve(), config)
-    prepare_connection(host, pin, profile, **tls)
-    return Pilot(host, profile=profile, reader_factory=partial(Reader, fingerprint=pin, tls=tls))
+
+def save_config(path, config, host, fingerprint, profile):
+    def setting(key, value):
+        return f"{key} = {json.dumps(value, ensure_ascii=False)}"
+
+    lines = [setting("host", host), setting("certificate_sha256", fingerprint)]
+    if "profile" in config:
+        lines.append(setting("profile", config["profile"]))
+    lines.extend(["", "[account]", *(setting(key, profile[key]) for key in ("user_id", "host", "guide"))])
+    if "tls" in config:
+        lines.extend(["", "[tls]", *(setting(key, value) for key, value in config["tls"].items())])
+    write_local(path, "\n".join(lines) + "\n")
+
+
+def device_address(host):
+    """Use only local addresses, including when a hostname is supplied."""
+    for family, _, _, _, address in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM):
+        ip = ipaddress.ip_address(address[0])
+        if ip.is_private and not ip.is_unspecified and not ip.is_multicast:
+            if family == socket.AF_INET6 and address[3] and "%" not in address[0]:
+                return f"{address[0]}%{address[3]}"
+            return address[0]
+    raise SetupError("invalid_host", "Enter the private address of your own Loona.")
+
+
+@contextmanager
+def open_device(host, context):
+    from loona_status import CONNECT_TIMEOUT, PORT
+
+    with socket.create_connection((host, PORT), timeout=CONNECT_TIMEOUT) as raw:
+        with context.wrap_socket(raw, server_hostname=host) as stream:
+            yield stream
+
+
+def fingerprint_for(host, tls):
+    from loona_status import StatusError, device_tls_context
+
+    try:
+        ip = device_address(host)
+        context = device_tls_context(ip, **tls)
+        with open_device(ip, context) as stream:
+            certificate = stream.getpeercert(binary_form=True)
+            if not certificate:
+                raise SetupError("device_tls", "Loona did not return a TLS certificate.")
+            return hashlib.sha256(certificate).hexdigest()
+    except StatusError as error:
+        raise SetupError("device_tls", str(error)) from None
+    except ssl.SSLError:
+        raise SetupError("device_tls", "Could not verify the robot's TLS connection.") from None
+    except OSError:
+        raise SetupError("device_unreachable", "The robot did not respond at that address.") from None
+
+
+def verify_device(host, fingerprint, profile, tls):
+    from loona_native_lan import Reader, authenticate
+    from loona_status import StatusError
+
+    robot = Reader(host, fingerprint=fingerprint, tls=tls)
+    try:
+        context = robot._ssl_context()
+        with open_device(robot.host, context) as stream:
+            try:
+                robot.open_reader(stream)
+            except ValueError:
+                raise SetupError("pin_mismatch", "The fingerprint changed. Inspect the robot again.") from None
+            try:
+                authenticate(robot, profile)
+            except ValueError:
+                raise SetupError("account_rejected", "The robot did not accept this account.") from None
+            robot.request_readings(mode=True, details=True)
+            fields = ("mode", "battery", "firmware", "volume")
+            robot.receive_until(lambda _: all(getattr(robot, field) is not None for field in fields), 3)
+            readings = {field: getattr(robot, field) for field in fields}
+            if all(value is None for value in readings.values()):
+                raise SetupError("state_unavailable", "The robot accepted the account but did not report its state.")
+            return readings
+    except StatusError as error:
+        raise SetupError("device_tls", str(error)) from None
+    except ssl.SSLError:
+        raise SetupError("device_tls", "Could not verify the robot's TLS connection.") from None
+    except OSError:
+        raise SetupError("device_unreachable", "The robot did not respond at that address.") from None
+
+
+class Setup:
+    def __init__(self, path, config, *, host=None, pin=None):
+        from loona_status import configured_profile, configured_tls
+
+        self.path = path
+        self.config = config
+        self.tls = configured_tls(path, config)
+        profile = configured_profile(path, config)
+        if not valid_profile(profile):
+            profile = None
+        self.lock = threading.Lock()
+        self.configuring = False
+        self.host = host
+        self.profile = profile
+        self.remembered = bool(host and pin and profile)
+        self.pilot = self.make_pilot(host, pin, profile) if self.remembered else None
+
+    def make_pilot(self, host, pin, profile):
+        from loona_native_lan import Reader
+        from loona_pilot_panel import Pilot
+
+        return Pilot(host, reader_factory=partial(Reader, fingerprint=pin, tls=self.tls), profile=profile)
+
+    def fingerprint(self, host):
+        return fingerprint_for(host, self.tls)
+
+    def saved_profile(self):
+        return self.profile
+
+    def info(self):
+        with self.lock:
+            return {"configured": self.pilot is not None, "host": self.host,
+                    "saved_account": self.saved_profile() is not None, "remembered": self.remembered}
+
+    def apply(self, host, fingerprint, *, remember=False, region=None, email=None, password=None):
+        with self.lock:
+            status = self.pilot.status(touch=False) if self.pilot else None
+            if self.configuring or (status and (status["phase"] != "idle" or status["busy"])):
+                raise SetupError("busy", "Close the current robot session first.")
+            self.configuring = True
+        try:
+            if region is not None:
+                from loona_keyi import account_profile
+
+                profile = account_profile(email, password, region, **self.tls)
+            else:
+                profile = self.saved_profile()
+                if profile is None:
+                    raise SetupError("profile_missing", "Choose another account and sign in first.")
+            readings = verify_device(host, fingerprint, profile, self.tls)
+            new_pilot = self.make_pilot(host, fingerprint, profile)
+            new_pilot.readings = {**readings, "posture": None,
+                                  "time": datetime.now().astimezone().isoformat(timespec="seconds")}
+            new_pilot.readings_at = time.monotonic()
+            if remember:
+                try:
+                    save_config(self.path, self.config, host, fingerprint, profile)
+                except OSError:
+                    raise SetupError("save_failed", "Could not save the local configuration.") from None
+            with self.lock:
+                self.pilot, self.profile, self.host = new_pilot, profile, host
+                self.remembered = remember
+            return {"readings": readings, "remembered": remember}
+        finally:
+            with self.lock:
+                self.configuring = False
+
+    def status(self, *, touch=True):
+        with self.lock:
+            if self.pilot:
+                return self.pilot.status(touch=touch)
+            return {"phase": "idle", "mode": None, "posture": None, "busy": self.configuring,
+                    "events": [], "readings": None, "media": None, "drive_state": "unknown"}
+
+    def submit(self, action, parameters):
+        with self.lock:
+            if self.configuring or self.pilot is None:
+                raise ValueError("Complete robot setup first.")
+            return self.pilot.submit(action, parameters)
+
+    def operation(self, identifier):
+        with self.lock:
+            return self.pilot.operation(identifier) if self.pilot else None
+
+    def get_media(self, peer):
+        with self.lock:
+            return self.pilot.get_media(peer) if self.pilot else None
+
+    def close(self):
+        if self.pilot:
+            self.pilot.close()

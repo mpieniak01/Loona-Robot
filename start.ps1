@@ -3,7 +3,10 @@ param(
     [ValidateRange(1, 65535)]
     [int]$Port = 8771,
     [switch]$NoBrowser,
-    [switch]$InstallOnly
+    [switch]$Setup,
+    [switch]$InstallOnly,
+    [ValidateSet('pl', 'en')]
+    [string]$Language = 'pl'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,7 +34,9 @@ try {
         exit 0
     }
 
-    $options = @('serve', '--config', $Config, '--port', $Port)
+    $options = @('--config', $Config, '--port', $Port)
+    if ($Setup) { $options = @('setup', '--lang', $Language) + $options }
+    else { $options = @('serve') + $options }
     if (-not $NoBrowser) { $options += '--open-browser' }
     & $python -B -m loona_api @options
     exit $LASTEXITCODE
