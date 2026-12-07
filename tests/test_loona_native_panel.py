@@ -8,7 +8,7 @@ from loona_api import main
 
 class NativePanelTest(unittest.TestCase):
     def test_serve_starts_native_pilot_without_loading_legacy_sdk(self):
-        directory = Path(self.enterContext(TemporaryDirectory()))
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
         path = directory / "loona.local.toml"
         pin = "0" * 64
         path.write_text(
