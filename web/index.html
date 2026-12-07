@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Loona · pilot lokalny</title>
+  <link rel="icon" href="data:,">
+  <script>
+    try {
+      const theme = localStorage.getItem("loona.theme");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="/panel.css">
+  <script src="/i18n.js" defer></script>
+  <script src="/panel.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="topbar">
+      <a class="brand" href="/" aria-label="Loona, pilot lokalny">
+        <span class="brand-mark" aria-hidden="true"><span></span></span>
+        <strong>Loona</strong>
+      </a>
+      <span class="status-chip" id="session-status" role="status">Łączenie z panelem</span>
+      <div class="view-settings">
+        <select id="language" aria-label="Język panelu">
+          <option value="pl">Polski</option>
+          <option value="en">English</option>
+        </select>
+        <select id="theme" aria-label="Motyw panelu">
+          <option value="system">Systemowy</option>
+          <option value="light">Jasny</option>
+          <option value="dark">Ciemny</option>
+        </select>
+        <a class="docs-link" id="api-doc-link" href="/docs">Dokumentacja API <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-heading">
+      <h1>Pilot Loony</h1>
+      <div class="button-row" aria-label="Sesja robota">
+        <button type="button" class="button" id="read-state" disabled>Odczytaj stan</button>
+        <button type="button" class="button accent" id="session" disabled>Otwórz sesję</button>
+      </div>
+    </div>
+    <p class="feedback" id="feedback" role="status" hidden></p>
+
+    <details class="card setup-card" id="setup-card" hidden>
+      <summary>Konfiguracja Loony</summary>
+      <form id="setup-form" class="card-body">
+        <label for="setup-host">Adres Loony</label>
+        <div class="button-row">
+          <input id="setup-host" autocomplete="off" maxlength="253" required>
+          <button type="button" class="button" id="inspect-device">Sprawdź urządzenie</button>
+        </div>
+        <code id="setup-fingerprint" hidden></code>
+        <label class="setup-check"><input id="trust-device" type="checkbox" required> Potwierdzam, że to moja Loona</label>
+        <label for="setup-account">Konto Hello Loona</label>
+        <select id="setup-account">
+          <option value="saved">Użyj istniejącego profilu</option>
+          <option value="new">Zaloguj się do konta</option>
+        </select>
+        <div class="setup-credentials" id="setup-credentials" hidden>
+          <label for="setup-region">Region konta</label>
+          <select id="setup-region"><option>EU</option><option>US</option><option>JP</option><option>CN</option></select>
+          <label for="setup-email">E-mail</label>
+          <input type="email" id="setup-email" autocomplete="off" maxlength="254">
+          <label for="setup-password">Hasło</label>
+          <input type="password" id="setup-password" autocomplete="off" maxlength="512">
+        </div>
+        <label class="setup-check"><input id="remember-setup" type="checkbox"> Zapisz profil, adres i odcisk na tym komputerze</label>
+        <p class="secondary">Bez zapisu konfiguracja działa do zamknięcia usługi. Hasło jest używane jednorazowo do logowania w KEYi.</p>
+        <button type="submit" class="button accent" id="apply-setup" disabled>Sprawdź konto i połącz</button>
+        <p id="setup-result" role="status"></p>
+      </form>
+    </details>
+
+    <div class="dashboard">
+      <section class="card camera-card" aria-labelledby="camera-heading">
+        <div class="card-header">
+          <div>
+            <h2 id="camera-heading">Kamera i audio</h2>
+            <span class="secondary" id="media-state" role="status">Wyłączone</span>
+          </div>
+          <div class="button-row camera-buttons">
+            <button type="button" class="button" id="restart-media" hidden disabled>Wznów</button>
+            <button type="button" class="button dark" id="media-toggle" disabled>Uruchom podgląd</button>
+          </div>
+        </div>
+        <div class="camera-stage">
+          <div class="camera-empty" id="camera-empty">
+            <span class="camera-icon" aria-hidden="true"></span>
+            <p id="camera-placeholder">Otwórz sesję pilota, aby uruchomić podgląd.</p>
+          </div>
+          <iframe title="Podgląd, odsłuch i mikrofon Loony" id="media-player" allow="microphone" hidden></iframe>
+        </div>
+      </section>
+
+      <section class="card controls-card" aria-labelledby="control-heading">
+        <div class="card-header">
+          <h2 id="control-heading">Sterowanie</h2>
+          <span class="secondary" id="drive-state">Stan kół nieznany</span>
+        </div>
+        <div class="card-body">
+          <div class="drive-pad" role="group" aria-label="Kierunki jazdy">
+            <button type="button" class="direction forward" data-direction="forward" disabled><span aria-hidden="true">↑</span>Przód</button>
+            <button type="button" class="direction left" data-direction="left" disabled><span aria-hidden="true">←</span>Lewo</button>
+            <button type="button" class="stop" id="stop" disabled>
+              <span class="stop-mark" aria-hidden="true"></span><strong>STOP</strong><small>Esc</small>
+            </button>
+            <button type="button" class="direction right" data-direction="right" disabled><span aria-hidden="true">→</span>Prawo</button>
+            <button type="button" class="direction backward" data-direction="backward" disabled><span aria-hidden="true">↓</span>Tył</button>
+          </div>
+          <label class="ready">
+            <input id="operator-ready" type="checkbox">
+            <span>Loona stoi na podłodze i ma wokół wolne miejsce.</span>
+          </label>
+          <button type="button" class="button wide" id="stand" hidden disabled>Wstań</button>
+        </div>
+      </section>
+
+      <section class="card state-card" aria-labelledby="state-heading">
+        <div class="card-header">
+          <h2 id="state-heading">Stan Loony</h2>
+          <span class="secondary" id="sample-time">Czeka na odczyt</span>
+        </div>
+        <dl class="metrics">
+          <div><dt>Bateria</dt><dd id="battery">—</dd></div>
+          <div><dt>Tryb</dt><dd id="mode">—</dd></div>
+          <div><dt>Postawa</dt><dd id="posture">—</dd></div>
+          <div><dt>Firmware</dt><dd id="firmware">—</dd></div>
+          <div><dt>Głośność</dt><dd id="volume">—</dd></div>
+        </dl>
+      </section>
+
+      <section class="card actions-card" aria-labelledby="actions-heading">
+        <div class="card-header"><h2 id="actions-heading">Akcje i pokazy</h2></div>
+        <div class="card-body">
+          <div class="button-row" id="presets" role="group" aria-label="Gotowe akcje"></div>
+          <form id="dance-form" class="dance-form">
+            <label for="show-number">Pokaz talentów</label>
+            <div class="button-row">
+              <select id="show-number" aria-label="Wariant pokazu talentów" disabled></select>
+              <button type="submit" class="button" id="show-start" disabled>Rozpocznij pokaz</button>
+            </div>
+            <span class="secondary" id="show-help">Pokaz otwiera własną sesję robota.</span>
+          </form>
+        </div>
+      </section>
+
+      <section class="card journal-card" aria-labelledby="journal-heading">
+        <div class="card-header">
+          <h2 id="journal-heading">Dziennik prób</h2>
+          <button type="button" class="button quiet" id="download" disabled>Pobierz JSON</button>
+        </div>
+        <div class="journal-body">
+          <div>
+            <p class="secondary" id="journal-empty">Tutaj pojawią się polecenia i odpowiedzi robota.</p>
+            <ol id="journal"></ol>
+          </div>
+          <form id="note-form">
+            <label for="note">Twoja obserwacja</label>
+            <textarea id="note" rows="2" maxlength="280" placeholder="Co zrobiła Loona?"></textarea>
+            <button type="submit" class="button" id="save-note" disabled>Zapisz</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

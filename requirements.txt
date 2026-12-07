@@ -1,0 +1,4 @@
+# Windows / Python 3.13 runtime. Install with start.ps1 -InstallOnly.
+# The browser runs the frontend directly; no Node.js packages are required.
+fastapi==0.165.2
+uvicorn==0.55.0

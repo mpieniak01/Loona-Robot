@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Odbiornik WebRTC Loony</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #19262a; color: #f0f7f6; }
+  body { margin: 0; }
+  video { display: block; width: 100%; max-height: 420px; background: #10191c; border-radius: 8px; }
+  button { font: inherit; margin: 10px 8px 0 0; padding: 8px 12px; color: inherit;
+    background: #314549; border: 1px solid #5b787d; border-radius: 8px; touch-action: none; }
+  button[aria-pressed="true"] { background: #72ddbe; color: #0e2921; }
+  button:disabled { opacity: .46; }
+  #media-status { color: #bbcece; min-height: 20px; font-size: 14px; }
+</style>
+<video autoplay playsinline muted></video>
+<audio></audio>
+<div id="audio-controls" hidden>
+  <button id="listen" aria-pressed="false" disabled>Odsłuch Loony</button>
+  <button id="talk" aria-pressed="false" disabled>Przytrzymaj, aby mówić</button>
+  <p id="media-status" role="status">Łączenie z Looną…</p>
+</div>
+<canvas hidden></canvas>
+<script>
+"use strict";
+const video = document.querySelector("video");
+const canvas = document.querySelector("canvas");
+const context = canvas.getContext("2d");
+const remoteIce = [];
+const query = new URLSearchParams(location.search);
+const peer = query.get("peer");
+const versioned = Boolean(peer && query.get("api") === "v1");
+const english = query.get("lang") === "en";
+const t = (pl, en) => english ? en : pl;
+function route(endpoint) {
+  if (versioned) return "/api/v1/media/" + encodeURIComponent(peer) + "/" + endpoint;
+  return peer ? "/media/" + endpoint + "?peer=" + encodeURIComponent(peer) : "/" + endpoint;
+}
+const audioOutput = document.querySelector("audio");
+const listen = document.getElementById("listen");
+const talk = document.getElementById("talk");
+const status = document.getElementById("media-status");
+if (peer) {
+  document.getElementById("audio-controls").hidden = false;
+  document.documentElement.lang = english ? "en" : "pl";
+  document.title = t("Odbiornik WebRTC Loony", "Loona WebRTC receiver");
+  listen.textContent = t("Odsłuch Loony", "Listen to Loona");
+  talk.textContent = t("Przytrzymaj, aby mówić", "Hold to talk");
+  status.textContent = t("Łączenie z Looną…", "Connecting to Loona…");
+}
+let pc;
+let audio;
+let sender;
+let silence;
+let microphone;
+let talkGeneration = 0;
+let holding = false;
+let listening = false;
+
+async function send(message) {
+  const response = await fetch(route("signal"), {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(message),
+  });
+  if (!response.ok) throw new Error("Sygnalizacja HTTP " + response.status);
+}
+
+function log(text) {
+  return send({type: "log", text});
+}
+
+async function startPeer() {
+  pc = new RTCPeerConnection({iceServers: [], bundlePolicy: "max-bundle"});
+  const receiver = pc.addTransceiver("video", {direction: "recvonly"});
+  const codecs = RTCRtpReceiver.getCapabilities("video").codecs
+    .filter(codec => codec.mimeType.toLowerCase() === "video/h264");
+  if (!codecs.length) throw new Error("Brak H.264 w przeglądarce");
+  receiver.setCodecPreferences(codecs);
+
+  // The robot negotiates sendrecv audio. The outgoing track is generated silence.
+  audio = new AudioContext();
+  const silent = audio.createMediaStreamDestination();
+  const oscillator = audio.createOscillator();
+  const gain = audio.createGain();
+  gain.gain.value = 0;
+  oscillator.connect(gain).connect(silent);
+  oscillator.start();
+  silence = silent.stream.getAudioTracks()[0];
+  sender = pc.addTransceiver(silence).sender;
+  pc.createDataChannel("dataChannel", {ordered: true});
+  pc.onconnectionstatechange = () => {
+    if (!peer) {
+      log("WebRTC " + pc.connectionState).catch(console.error);
+      return;
+    }
+    talk.disabled = pc.connectionState !== "connected";
+    if (pc.connectionState === "connected") {
+      status.textContent = t("Połączenie WebRTC aktywne", "WebRTC connected");
+      send({type: "connected"}).catch(console.error);
+    } else {
+      stopTalking();
+      status.textContent = t("Stan połączenia: ", "Connection status: ") + pc.connectionState;
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        send({type: "disconnected"}).catch(console.error);
+      }
+    }
+  };
+
+  let offerSent = false;
+  const localIce = [];
+  pc.onicecandidate = event => {
+    if (!event.candidate) return;
+    const message = {type: "ice", ice: event.candidate.toJSON()};
+    if (offerSent) send(message).catch(console.error);
+    else localIce.push(message);
+  };
+
+  pc.ontrack = event => {
+    if (event.track.kind === "video") {
+      video.srcObject = new MediaStream([event.track]);
+      if (!peer || versioned) video.requestVideoFrameCallback(capture);
+    } else if (peer && event.track.kind === "audio") {
+      audioOutput.srcObject = new MediaStream([event.track]);
+      listen.disabled = false;
+      event.track.onended = () => {
+        listen.disabled = true;
+        listen.setAttribute("aria-pressed", "false");
+        listening = false;
+      };
+    }
+  };
+
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  await send({type: "offer", sdp: offer.sdp});
+  for (const message of localIce) await send(message);
+  offerSent = true;
+}
+
+listen.addEventListener("click", async () => {
+  listening = !listening;
+  audioOutput.muted = holding || !listening;
+  try {
+    if (listening) await audioOutput.play();
+    else audioOutput.pause();
+  } catch (error) {
+    listening = false;
+    status.textContent = t("Odsłuch niedostępny. ", "Listening unavailable. ") + error.message;
+  }
+  listen.setAttribute("aria-pressed", String(listening));
+});
+
+async function startTalking() {
+  if (holding || talk.disabled || !sender) return;
+  holding = true;
+  const generation = ++talkGeneration;
+  audioOutput.muted = true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({video: false, audio: true});
+    const track = stream.getAudioTracks()[0];
+    if (!holding || generation !== talkGeneration) {
+      track.stop();
+      return;
+    }
+    microphone = track;
+    microphone.onended = stopTalking;
+    await sender.replaceTrack(track);
+    if (holding && generation === talkGeneration) {
+      talk.setAttribute("aria-pressed", "true");
+      status.textContent = t("Mikrofon Windows nadaje do Loony", "Windows microphone is transmitting to Loona");
+    }
+  } catch (error) {
+    if (generation === talkGeneration) {
+      stopTalking();
+      status.textContent = t("Mikrofon niedostępny. ", "Microphone unavailable. ") + error.message;
+    }
+  }
+}
+
+function stopTalking() {
+  if (!holding) return;
+  holding = false;
+  talkGeneration++;
+  microphone?.stop();
+  microphone = null;
+  sender?.replaceTrack(silence).catch(console.error);
+  talk.setAttribute("aria-pressed", "false");
+  audioOutput.muted = !listening;
+  status.textContent = t("Mikrofon Windows wyłączony", "Windows microphone is off");
+}
+
+talk.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  talk.setPointerCapture(event.pointerId);
+  startTalking();
+});
+for (const event of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) {
+  talk.addEventListener(event, stopTalking);
+}
+talk.addEventListener("keydown", event => {
+  if (event.key === " " || event.key === "Enter") {
+    event.preventDefault();
+    startTalking();
+  }
+});
+talk.addEventListener("keyup", stopTalking);
+window.addEventListener("blur", stopTalking);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopTalking();
+});
+window.addEventListener("pagehide", () => {
+  stopTalking();
+  pc?.close();
+  if (peer) fetch(route("signal"), {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({type: "closed"}),
+    keepalive: true,
+  }).catch(console.error);
+});
+
+async function capture() {
+  if (versioned && pc?.connectionState === "closed") return;
+  try {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    if (canvas.width && canvas.height) {
+      context.drawImage(video, 0, 0);
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.8));
+      if (jpeg) {
+        const response = await fetch(route("frame"), {method: "POST", body: jpeg});
+        if (versioned && response.status === 410) {
+          stopTalking();
+          pc?.close();
+          return;
+        }
+        if (!response.ok) throw new Error("Klatka HTTP " + response.status);
+      }
+    }
+  } catch (error) {
+    log("Przerwana wysyłka klatki: " + error).catch(console.error);
+  }
+  setTimeout(() => video.requestVideoFrameCallback(capture), 120);
+}
+
+async function negotiate() {
+  if (!peer) await send({type: "hello"});
+  while (true) {
+    let response;
+    try {
+      response = await fetch(route("events"), {cache: "no-store"});
+    } catch (error) {
+      console.error("Odbiór zdarzeń", error);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      continue;
+    }
+    if (peer && response.status === 410) {
+      stopTalking();
+      pc?.close();
+      return;
+    }
+    if (!response.ok) throw new Error("Odbiór zdarzeń HTTP " + response.status);
+    const message = await response.json();
+    if (!message) continue;
+    if (message.type === "closed") {
+      stopTalking();
+      pc?.close();
+      return;
+    }
+    if (message.type === "go") {
+      await startPeer();
+    } else if (message.type === "answer") {
+      await pc.setRemoteDescription({type: "answer", sdp: message.sdp});
+      for (const candidate of remoteIce.splice(0)) await pc.addIceCandidate(candidate);
+    } else if (message.type === "ice") {
+      const candidate = {
+        candidate: message.candidate,
+        sdpMid: message.sdpMid,
+        sdpMLineIndex: message.sdpMLineIndex,
+      };
+      if (pc.remoteDescription) await pc.addIceCandidate(candidate);
+      else remoteIce.push(candidate);
+    }
+  }
+}
+
+negotiate().catch(error => {
+  stopTalking();
+  pc?.close();
+  status.textContent = error.message;
+  send({type: "error", text: String(error)}).catch(console.error);
+});
+</script>
