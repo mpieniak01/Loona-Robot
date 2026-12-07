@@ -11,7 +11,7 @@ import time
 from uuid import uuid4
 
 from loona_robot.transport import (MOVEMENTS, PILOT_MODE, PILOT_POSE, PILOT_SPEED, PROFILE, PULSE_SECONDS,
-                              Reader, authenticate, protocol)
+                              Reader, authenticate, protocol, system_info_values)
 from .setup import Setup, connect_device, device_settings, read_local_config
 from .media import CameraSession, Video, wrtc
 
@@ -195,7 +195,7 @@ class Pilot:
                     "brightness": robot.brightness, "mode": robot.mode, "posture": robot.posture}
         if all(value is None for value in readings.values()):
             return
-        changed = self.readings is None or any(self.readings[key] != value for key, value in readings.items())
+        changed = self.readings is None or any(self.readings.get(key) != value for key, value in readings.items())
         if changed or received:
             self.readings = {**readings, "time": datetime.now().astimezone().isoformat(timespec="seconds")}
             self.readings_at = time.monotonic()
@@ -497,10 +497,9 @@ class Pilot:
                     self.update_readings(robot, received=True)
                 refreshed.add(frame.command)
             with self.lock:
-                if (brightness_change and frame.command == protocol.SYSTEM_SETTING
-                        and frame.body.startswith(protocol.int32(protocol.SYSTEM_SETTING_GET_INFO))
-                        and robot.brightness == brightness_change["level"]):
-                    detail = f"Jasność ekranu · Loona potwierdziła {robot.brightness}"
+                if (brightness_change
+                        and system_info_values(frame).get("brightness") == brightness_change["level"]):
+                    detail = f"Jasność ekranu · Loona potwierdziła {brightness_change['level']}"
                     self.set_operation(brightness_change, "confirmed", detail)
                     self.log(detail)
                     brightness_change = None
