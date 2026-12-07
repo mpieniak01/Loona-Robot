@@ -1,9 +1,13 @@
 "use strict";
 
 const byId = id => document.getElementById(id);
+const setting = name => document.querySelector('meta[name="loona-' + name + '"]').content;
+const apiPrefix = setting("api-prefix");
+const passiveStatus = setting("passive-status") === "true";
+const standaloneSetup = setting("standalone-setup") === "true";
 const language = byId("language");
 language.value = loonaLanguage;
-byId("api-doc-link").href = "/docs?lang=" + loonaLanguage;
+byId("api-doc-link").href = "./docs?lang=" + loonaLanguage;
 language.addEventListener("change", () => {
   try { localStorage.setItem("loona.language", language.value); } catch {}
   const url = new URL(location.href);
@@ -45,6 +49,8 @@ let ownedMediaId;
 let mountedMediaId;
 let configuration;
 let setupRequest = 0;
+let ownedSessionId;
+let nextHeartbeatAt = 0;
 let inspectedHost;
 let inspecting = false;
 let applyingSetup = false;
@@ -72,13 +78,14 @@ async function request(path, method = "GET", data, timeout = 4000) {
     if (path.startsWith("/setup/")) options.headers["X-Loona-Setup"] = "1";
     options.body = JSON.stringify(data);
   }
-  const response = await fetch("/api/v1" + path, options);
+  const response = await fetch(apiPrefix + path, options);
   if (response.status === 204) return null;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = typeof body?.detail === "string" ? body.detail : body?.title;
     const error = new Error(robotText(detail) || tr("Panel odrzucił polecenie."));
     error.code = body?.code;
+    error.status = response.status;
     throw error;
   }
   return body;
@@ -109,7 +116,7 @@ function renderMedia(pilotReady) {
   const own = !!media && media.id === ownedMediaId;
   const shown = own ? media.id : undefined;
   if (shown !== mountedMediaId) {
-    if (shown) player.src = "/media/?peer=" + encodeURIComponent(shown) + "&api=v1&lang=" + loonaLanguage;
+    if (shown) player.src = "./media/?peer=" + encodeURIComponent(shown) + "&api=v1&lang=" + loonaLanguage;
     else player.removeAttribute("src");
     mountedMediaId = shown;
   }
@@ -173,7 +180,7 @@ function render() {
     statusChecked ? tr("Brak łączności z panelem") : tr("Łączenie z panelem"));
   connection.dataset.tone = !connected ? "error" : active ? "active" : idle ? "" : "working";
   writeText(session, phase && phase !== "idle" && phase !== "reading" ? tr("Zamknij sesję") : tr("Otwórz sesję"));
-  const needsSetup = configuration?.configured === false;
+  const needsSetup = standaloneSetup ? configuration?.configured === false : !configuration?.configured;
   session.disabled = !connected || needsSetup || phase === "reading" || waiting.has("session");
   byId("read-state").disabled = needsSetup || !(idle || active) || !!busy;
   byId("stop").disabled = !phase || phase === "idle" || phase === "reading" || waiting.has("stop");
@@ -321,8 +328,21 @@ function escape(event) {
   if (event.key === "Escape" && !event.repeat) stop();
 }
 
-byId("session").onclick = () => execute("session", () => state.phase === "idle" ?
-  request("/pilot", "POST") : request("/pilot", "DELETE"));
+async function openSession(path, data) {
+  const operation = await request(path, "POST", data);
+  if (passiveStatus) {
+    ownedSessionId = operation.id;
+    nextHeartbeatAt = 0;
+  }
+  return operation;
+}
+
+byId("session").onclick = () => execute("session", async () => {
+  if (state.phase === "idle") return openSession("/pilot");
+  const operation = await request("/pilot", "DELETE");
+  ownedSessionId = undefined;
+  return operation;
+});
 byId("read-state").onclick = () => execute("refresh", () => request("/status/refresh", "POST"));
 byId("stand").onclick = () => execute("command", () => request("/actions", "POST", {
   action: "stand", operator_ready: ready.checked,
@@ -342,7 +362,7 @@ byId("restart-media").onclick = restartMedia;
 byId("dance-form").onsubmit = event => {
   event.preventDefault();
   if (byId("show-start").disabled) return;
-  execute("command", () => request("/shows", "POST", {
+  execute("command", () => openSession("/shows", {
     number: Number(byId("show-number").value), operator_ready: ready.checked,
   }));
 };
@@ -365,8 +385,20 @@ byId("download").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(link.href), 500);
 };
 
+async function renewSession() {
+  if (!ownedSessionId || Date.now() < nextHeartbeatAt) return;
+  const operationId = ownedSessionId;
+  nextHeartbeatAt = Date.now() + 5000;
+  try {
+    await request("/pilot/heartbeat", "POST", {operation_id: operationId});
+  } catch (error) {
+    if (ownedSessionId === operationId && error.status === 409) ownedSessionId = undefined;
+  }
+}
+
 async function poll() {
   await loadStatus();
+  if (connected && passiveStatus) await renewSession();
   setTimeout(poll, connected ? 500 : 1600);
 }
 loadCapabilities();
@@ -395,12 +427,16 @@ async function loadSetup({refresh = false} = {}) {
   const requestId = ++setupRequest;
   let current;
   try {
-    current = await request("/setup");
+    current = await request(standaloneSetup ? "/setup" : "/configuration");
   } catch {
     return;
   }
   if (requestId !== setupRequest || (refresh && (inspecting || applyingSetup))) return;
   configuration = current;
+  if (!standaloneSetup) {
+    render();
+    return;
+  }
   setupCard.hidden = false;
   if (!refresh && !configuration.configured) setupCard.open = true;
   if (!refresh && !hostField.value) hostField.value = configuration.host || "";
@@ -420,6 +456,7 @@ const setupErrors = {
   busy: "Najpierw zamknij bieżącą sesję robota.",
   login_failed: "Logowanie KEYi nie powiodło się lub konto nie ma robota.",
   keyi_unavailable: "Usługa logowania KEYi nie odpowiedziała.",
+  keyi_signing_key: "Zapisz wartość podpisującą KEYi w pliku keyi-signing.key obok klucza klienta TLS albo wybierz zapisany profil konta.",
   profile_missing: "Wybierz logowanie do konta.",
   save_failed: "Nie udało się zapisać lokalnej konfiguracji.",
   invalid_host: "Wpisz adres swojej Loony.",
@@ -495,7 +532,7 @@ setupForm.addEventListener("submit", async event => {
 });
 
 async function pollSetup() {
-  if (setupCard.open && !inspecting && !applyingSetup) {
+  if ((!standaloneSetup || setupCard.open) && !inspecting && !applyingSetup) {
     await loadSetup({refresh: true});
   }
   setTimeout(pollSetup, 4000);

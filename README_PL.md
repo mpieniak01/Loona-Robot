@@ -24,7 +24,7 @@ Formularz **Konto Hello Loona** z polami regionu, e-maila i hasła pochodzi z pi
 
 Loona-Robot działa bez instalowania `project_loona`. To repozytorium zawiera implementację logowania, komunikacji przez LAN i sygnalizacji WebRTC. Jako źródło wiedzy o protokole wykorzystaliśmy notatki EldoonNemar. [project_loona](https://github.com/EldoonNemar/project_loona)
 
-Połączenie z robotem i logowanie do KEYi wymagają lokalnie skonfigurowanych plików TLS. Możesz użyć zapisanego profilu konta i zgodnych plików TLS z poprzedniej instalacji. Zobacz [Gdzie Windows przechowuje pliki](#gdzie-windows-przechowuje-pliki).
+Połączenie z robotem i logowanie do KEYi wymagają lokalnie skonfigurowanych plików TLS. Nowe logowanie do KEYi wymaga też wartości podpisującej żądanie. Zapisz ją w jednej linii pliku tekstowego `keyi-signing.key` obok skonfigurowanego klucza klienta TLS. Trzymaj plik poza repozytorium. Zapisany profil konta i zgodne pliki TLS z poprzedniej instalacji działają bez tego pliku. Zobacz [Gdzie Windows przechowuje pliki](#gdzie-windows-przechowuje-pliki).
 
 ## 1. Pobierz kod
 
@@ -66,6 +66,7 @@ Konfigurację można też przejść w terminalu za pomocą `.\start.ps1 -Setup`.
 | `%LOCALAPPDATA%\LoonaRobot\tls\ca.pem` | CA używane przy połączeniu TLS z robotem i KEYi. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.pem` | Certyfikat klienta przedstawiany robotowi. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.key` | Pasujący klucz prywatny. Przechowuj go lokalnie i ogranicz dostęp do swojego konta Windows. |
+| `%LOCALAPPDATA%\LoonaRobot\tls\keyi-signing.key` | Wartość podpisująca żądanie nowego logowania do KEYi. Trzymaj ją prywatnie obok klucza klienta TLS. |
 
 Wpisz `%LOCALAPPDATA%\LoonaRobot` w pasku adresu Eksploratora plików. Domyślną ścieżkę profilu JSON możesz zmienić ustawieniem `profile` w TOML. Zapisana w TOML sekcja `[account]` ma pierwszeństwo przed plikiem JSON.
 
@@ -111,6 +112,14 @@ Invoke-RestMethod "$loonaApi/status"
 ```
 
 Odczyt stanu odpytywany poza sesją pilota nie przełącza robota na sterowanie. Przy ruchu pole `operator_ready` wymaga jawnego potwierdzenia. STOP zachowuje aktywną sesję. Zwolnienie pilota to oddzielne polecenie i może przywrócić autonomię robota. Wartości `moving` i `stop_sent` w polu `drive_state` opisują wysłane komendy. Fizyczny efekt ocenia operator.
+
+## Użycie w Venomie
+
+To repozytorium udostępnia pakiet Pythona `loona-robot`. Dodatek `http` dostarcza wspólny router API i pliki Web Pilota. Venom ładuje pakiet do swojego backendu i tworzy jeden `LoonaController` dla robota. Kontroler wczytuje lokalną konfigurację, a sesję robota otwiera dopiero na żądanie.
+
+Wspólny router odrzuca zmianę stanu z obcej strony. Host nadal odpowiada za uprawnienia operatora i zachowanie pierwotnego adresu widocznego dla przeglądarki przy przekazywaniu żądań. Klienci terminalowi mogą pominąć nagłówek Origin.
+
+Samodzielny launcher używa tego samego kontrolera i Web Pilota na porcie `8780`. Służy do demonstracji albo niezależnej diagnostyki. Zakończ samodzielną usługę przed podłączeniem tego samego robota przez Venoma.
 
 ## Kontrola przed wydaniem
 

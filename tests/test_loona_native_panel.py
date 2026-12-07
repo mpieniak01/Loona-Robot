@@ -9,6 +9,8 @@ import unittest
 from unittest.mock import call, patch
 
 from loona_api import main
+from loona_robot import LoonaController
+from loona_robot.transport import Reader
 from loona_setup import Setup, SetupError, connect_device
 import loona_protocol as protocol
 
@@ -33,7 +35,7 @@ class NativePanelTest(unittest.TestCase):
         self.assertEqual(serve.call_args.kwargs["host"], "127.0.0.1")
         self.assertEqual(serve.call_args.kwargs["port"], 8780)
         reader_factory = pilot.call_args.kwargs["reader_factory"]
-        self.assertEqual(reader_factory.func.__module__, "loona_native_lan")
+        self.assertIs(reader_factory.func, Reader)
         self.assertEqual(reader_factory.keywords["fingerprint"], pin)
         schema = serve.call_args.args[0].openapi()["paths"]
         self.assertIn("/api/v1/status/refresh", schema)
@@ -190,3 +192,45 @@ class NativePanelTest(unittest.TestCase):
         with patch("loona_setup.verify_device", side_effect=verify):
             setup.apply("192.0.2.10", FINGERPRINT)
         self.assertFalse(setup.status()["busy"])
+
+
+    def test_controller_loads_configuration_without_contacting_the_robot(self):
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
+        path = directory / "loona.local.toml"
+        path.write_text(
+            f'host = "192.0.2.10"\ncertificate_sha256 = "{FINGERPRINT}"\n'
+            '[account]\nuser_id = 123\nhost = "account.example"\nguide = 50\n',
+            encoding="utf-8",
+        )
+        with (patch("loona_setup.socket.create_connection") as connect,
+              patch("loona_setup.socket.getaddrinfo") as resolve):
+            controller = LoonaController(path)
+            self.assertTrue(controller.info()["configured"])
+            self.assertEqual(controller.status(touch=False)["phase"], "idle")
+            controller.close(timeout=0)
+            connect.assert_not_called()
+            resolve.assert_not_called()
+
+    def test_only_the_opening_operation_can_refresh_the_current_session(self):
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
+        controller = Setup(directory / "loona.local.toml", {"account": PROFILE},
+                           host="192.0.2.10", pin=FINGERPRINT)
+        with patch("loona_robot.controller.threading.Thread"):
+            self.assertFalse(controller.refresh_session(None))
+            operation = controller.submit("open", {})
+            self.assertFalse(controller.refresh_session("another-session"))
+            self.assertTrue(controller.refresh_session(operation["id"]))
+            controller.submit("close", {})
+            self.assertFalse(controller.refresh_session(operation["id"]))
+
+
+    def test_configuration_writer_preserves_del_and_unicode_in_toml_strings(self):
+        from loona_robot.setup import read_local_config, save_config
+
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        path = directory / "loona.local.toml"
+        profile = {"user_id": 123, "host": "account.example", "guide": 50}
+        for filename in ("account.json", "konto\x7f-\U0001f319.json"):
+            with self.subTest(filename=filename):
+                save_config(path, {"profile": filename}, "192.0.2.10", "0" * 64, profile)
+                self.assertEqual(read_local_config(path)["profile"], filename)

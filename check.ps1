@@ -27,11 +27,11 @@ try {
 
     $node = Get-Command node -ErrorAction SilentlyContinue
     if ($node) {
-        foreach ($script in @('web/panel.js', 'web/i18n.js')) {
+        foreach ($script in @('loona_robot/web/panel.js', 'loona_robot/web/i18n.js')) {
             & $node.Source --check $script
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
-        $mediaScript = [regex]::Match((Get-Content loona_webrtc.html -Raw -Encoding UTF8), '(?s)<script>(.*?)</script>')
+        $mediaScript = [regex]::Match((Get-Content loona_robot/web/media.html -Raw -Encoding UTF8), '(?s)<script>(.*?)</script>')
         if (-not $mediaScript.Success) { throw 'Missing WebRTC script.' }
         $mediaScript.Groups[1].Value | & $node.Source --check
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
