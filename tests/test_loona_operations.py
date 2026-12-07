@@ -1,14 +1,8 @@
 """Operation states verified against in-memory transport."""
 
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-
-
-DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "LoonaRobot"
-SDK = Path(os.environ.get("LOONA_SDK_DIR", DATA / "project_loona-8539e662")).expanduser()
 
 
 class Robot:
@@ -25,7 +19,6 @@ class Robot:
         self.frames.append((command, body))
 
 
-@unittest.skipUnless((SDK / "loona/client.py").is_file(), "Potrzebny lokalny project_loona")
 class OperationTest(unittest.TestCase):
     def setUp(self):
         import loona_pilot_panel as panel

@@ -15,8 +15,8 @@ import threading
 import time
 import uuid
 
-from loona_lan import PROFILE, Reader, authenticate
-from loona import protocol, wrtc
+import loona_media_protocol as wrtc
+import loona_protocol as protocol
 from loona_usb_receiver import MAX_JPEG_BYTES, ReceiverHandler, ReceiverServer
 
 
@@ -136,17 +136,16 @@ class CameraSession:
         self.client_id = str(uuid.uuid4())
 
     def send_session(self, kind):
-        self.robot.send(wrtc.CMD, wrtc._sig(wrtc.SUB_SESSION, {
+        self.robot.send(wrtc.CMD, wrtc.encode_message(wrtc.SUB_SESSION, {
             "session_type": kind, "session_id": self.session_id,
             "result": False, "webrtc_status": -1,
         }))
 
     @staticmethod
     def parse(frame):
-        if frame.command != wrtc.CMD or len(frame.body) < 4:
+        if frame.command != wrtc.CMD:
             return None, {}
-        command, data = wrtc._parse(frame.body)
-        return command, data or {}
+        return wrtc.decode_message(frame.body)
 
     def wait_session(self, kind, timeout):
         def match(frame):
@@ -179,13 +178,15 @@ class CameraSession:
             action = data.get("action")
             try:
                 message = json.loads(data.get("messagePayload") or "{}")
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, RecursionError):
                 return False
-            if action == wrtc.ACT_SDP_ANSWER and isinstance(message, dict) and message.get("sdp"):
-                self.browser.to_browser.put({"type": "answer", "sdp": wrtc._sdp_unescape(message["sdp"])})
+            if not isinstance(message, dict):
+                return False
+            if action == wrtc.ACT_SDP_ANSWER and isinstance(message.get("sdp"), str) and message["sdp"]:
+                self.browser.to_browser.put({"type": "answer", "sdp": wrtc.decode_sdp(message["sdp"])})
                 print("Odebrano odpowiedź SDP.", flush=True)
-            elif action == wrtc.ACT_ICE_CANDIDATE and isinstance(message, dict) and message.get("candidate"):
-                self.browser.to_browser.put({"type": "ice", **message})
+            elif action == wrtc.ACT_ICE_CANDIDATE and isinstance(message.get("candidate"), str) and message["candidate"]:
+                self.browser.to_browser.put({**message, "type": "ice"})
         return False
 
     def send_browser_message(self, message):
@@ -197,13 +198,13 @@ class CameraSession:
             raise ValueError(f"WebRTC w Chrome: {message.get('text')}")
         if kind == "offer":
             action = wrtc.ACT_SDP_OFFER
-            payload = wrtc._sdp_payload("offer", message["sdp"])
+            payload = wrtc.encode_offer(message["sdp"])
         elif kind == "ice":
             action = wrtc.ACT_ICE_CANDIDATE
-            payload = json.dumps(message["ice"], separators=(",", ":"))
+            payload = wrtc.json_message(message["ice"])
         else:
             return
-        self.robot.send(wrtc.CMD, wrtc._sig(wrtc.SUB_SIGNALING, {
+        self.robot.send(wrtc.CMD, wrtc.encode_message(wrtc.SUB_SIGNALING, {
             "action": action, "recipientClientId": "", "senderClientId": self.client_id,
             "messagePayload": payload,
         }))
@@ -252,6 +253,10 @@ def chrome_path():
 
 
 def run(args):
+    # Keep the older standalone receiver on its original setup. The API panel
+    # supplies the LAN connection directly to CameraSession.
+    from loona_lan import PROFILE, Reader, authenticate
+
     video = Video()
     browser = ThreadingHTTPServer(("127.0.0.1", 0), BrowserHandler)
     browser.authority = f"127.0.0.1:{browser.server_port}"

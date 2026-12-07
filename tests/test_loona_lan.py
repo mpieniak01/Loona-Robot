@@ -3,37 +3,23 @@
 from functools import partial
 import hashlib
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "LoonaRobot"
-SDK = Path(os.environ.get("LOONA_SDK_DIR", DATA / "project_loona-8539e662")).expanduser()
 
-
-@unittest.skipUnless((SDK / "loona/client.py").is_file(), "Potrzebny lokalny project_loona")
 class LanTest(unittest.TestCase):
     def setUp(self):
-        import loona_lan
+        import loona_native_lan
+        import loona_pilot_panel
 
-        self.lan = loona_lan
-        self.protocol = loona_lan.protocol
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.data = Path(folder.name)
-        self.enterContext(patch.object(loona_lan, "PROFILE", self.data / "account.json"))
-        loona_lan.PROFILE.write_text(
-            json.dumps({"user_id": 123, "host": "test.invalid", "guide": 50}), encoding="utf-8"
-        )
+        self.lan = loona_native_lan
+        self.panel = loona_pilot_panel
+        self.protocol = loona_native_lan.protocol
+        self.profile = {"user_id": 123, "host": "test.invalid", "guide": 50}
         self.fingerprint = hashlib.sha256(b"test").hexdigest()
-        self.reader = partial(loona_lan.Reader, fingerprint=self.fingerprint)
-        self.enterContext(patch.object(loona_lan.sys.stdin, "isatty", return_value=True))
-        self.enterContext(patch("builtins.input", return_value="SKRET"))
-        self.enterContext(patch("builtins.print"))
-        self.connect = self.enterContext(patch.object(loona_lan.socket, "create_connection"))
-        context = self.enterContext(patch.object(loona_lan.Reader, "_ssl_context"))
+        self.reader = partial(loona_native_lan.Reader, fingerprint=self.fingerprint)
+        self.connect = self.enterContext(patch.object(loona_pilot_panel.socket, "create_connection"))
+        context = self.enterContext(patch.object(loona_native_lan.Reader, "_ssl_context"))
         tls = context.return_value.wrap_socket.return_value.__enter__.return_value
         tls.getpeercert.return_value = b"test"
         tls.gettimeout.return_value = 4
@@ -43,6 +29,15 @@ class LanTest(unittest.TestCase):
         tls.recv.side_effect = self.reply
         self.auth = {"res": True, "sn": "TEST"}
         self.join_result = 0
+
+    def pilot(self):
+        return self.panel.Pilot("127.0.0.1", reader_factory=self.reader, profile=self.profile)
+
+    def authenticated_reader(self):
+        robot = self.reader("127.0.0.1", auto_auth=False)
+        robot.open_reader(self.tls)
+        self.lan.authenticate(robot, self.profile)
+        return robot
 
     def capture(self, payload):
         self.commands.extend(self.protocol.FrameDecoder().feed(payload))
@@ -68,69 +63,98 @@ class LanTest(unittest.TestCase):
 
     def test_rejected_account_blocks_movement(self):
         self.auth = {"res": False}
-        with self.assertRaises(ValueError):
-            self.lan.run("127.0.0.1", "turn-stop", self.fingerprint)
+        pilot = self.pilot()
+        operation = pilot.new_operation("open")
+        pilot.run(operation=operation)
+        self.assertEqual(pilot.operation(operation["id"])["state"], "failed")
         self.assertEqual(self.drive_frames(), [])
 
     def test_wrong_server_pin_blocks_all_commands(self):
         with self.assertRaises(ValueError):
-            self.lan.run("127.0.0.1", "turn-stop", "0" * 64)
+            robot = self.lan.Reader("127.0.0.1", auto_auth=False, fingerprint="0" * 64)
+            robot.open_reader(self.tls)
         self.assertEqual(self.commands, [])
 
     def test_missing_server_pin_blocks_all_commands(self):
         with self.assertRaises(ValueError):
-            self.lan.run("127.0.0.1", "status", None)
+            robot = self.lan.Reader("127.0.0.1", auto_auth=False, fingerprint=None)
+            robot.open_reader(self.tls)
         self.assertEqual(self.commands, [])
 
     def test_status_uses_current_session_without_tablet_serial(self):
         self.auth = {"res": True, "sn": "NEW"}
-        self.lan.run("127.0.0.1", "status", self.fingerprint)
+        robot = self.authenticated_reader()
+        robot.ask_mode(timeout=2)
+        robot.ask_version(timeout=2)
         self.assertEqual(self.drive_frames(), [])
         self.assertEqual([f.command for f in self.commands[-2:]],
                          [self.protocol.COMM_CURRENT_MODE, self.protocol.COMM_ASK_VERSION])
 
     def test_interrupt_still_sends_stop_on_same_connection(self):
-        with patch.object(self.lan.time, "sleep", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.lan.run("127.0.0.1", "turn-stop", self.fingerprint)
-        self.connect.assert_called_once()
+        pilot = self.pilot()
+        drive = pilot.drive_session
         p = self.protocol
+        movement = p.ints32(100, 40, 270, 400, 400, 1200, 1200)
+
+        def start_moving(robot):
+            pilot.mode = robot.mode
+            pilot.submit("forward-stop", {"observed_ready": True})
+            drive(robot)
+
+        def reply(size):
+            if movement in self.drive_frames():
+                raise KeyboardInterrupt
+            return self.reply(size)
+
+        self.tls.recv.side_effect = reply
+        with patch.object(pilot, "drive_session", side_effect=start_moving):
+            with self.assertRaises(KeyboardInterrupt):
+                pilot.run()
+        self.connect.assert_called_once()
         self.assertEqual(self.drive_frames(), [
             p.int32(p.CONTROL_DRIVE_JOIN),
-            p.ints32(100, 40, 0, 400, 400, 1200, 1200),
+            movement,
             p.ints32(100, 0, 0, 400, 400, 1200, 1200),
+            p.ints32(2, 0),
         ])
 
     def test_refused_pilot_does_not_send_turn(self):
         self.join_result = 1
+        robot = self.authenticated_reader()
         with self.assertRaisesRegex(ValueError, "nie potwierdziła"):
-            self.lan.run("127.0.0.1", "turn-stop", self.fingerprint)
+            robot.confirm_pilot()
         self.assertEqual(self.drive_frames(), [self.protocol.int32(self.protocol.CONTROL_DRIVE_JOIN)])
 
-    def test_new_movements_send_one_command_and_stop(self):
+    def test_straight_movements_send_one_command_and_stop(self):
         p = self.protocol
-        for command, angle, confirmation in (
-            ("turn-stop", 0, "SKRET"),
-            ("opposite-turn-stop", 181, "SKRET"),
-            ("forward-stop", 270, "RUCH"),
-            ("backward-stop", 90, "RUCH"),
-        ):
+        for command, angle in (("forward-stop", 270), ("backward-stop", 90)):
             with self.subTest(command=command):
                 self.commands.clear()
-                with (patch("builtins.input", return_value=confirmation),
-                      patch.object(self.lan.time, "sleep") as pause,
-                      patch.object(self.lan.Reader, "observe_after_stop")):
-                    self.lan.run("127.0.0.1", command, self.fingerprint)
-                pause.assert_called_once_with(0.3)
+                robot = self.authenticated_reader()
+                robot.mode, robot.posture = self.lan.PILOT_MODE, 50000
+                pilot = self.pilot()
+                pilot.phase, pilot.mode = "active", robot.mode
+                now = 0.0
+                stop_at = None
+
+                def receive(_matches, delay):
+                    nonlocal now, stop_at
+                    if len(self.drive_frames()) == 2:
+                        stop_at = now
+                        pilot.submit("close", {})
+                    now += delay
+
+                pilot.submit(command, {"observed_ready": True})
+                with (patch.object(self.panel.time, "monotonic", lambda: now),
+                      patch.object(robot, "receive_until", side_effect=receive)):
+                    pilot.drive_session(robot)
+                self.assertAlmostEqual(stop_at, 0.3)
                 self.assertEqual(self.drive_frames(), [
-                    p.int32(p.CONTROL_DRIVE_JOIN),
                     p.ints32(100, 40, angle, 400, 400, 1200, 1200),
                     p.ints32(100, 0, 0, 400, 400, 1200, 1200),
                 ])
 
     def test_panel_turns_follow_left_joystick_and_can_be_stopped_early(self):
-        from loona_pilot_panel import Pilot
-
         p = self.protocol
         for action, samples, interrupt in (
             ("opposite-turn-stop", [(0, 3, 141), (35, 9, 154), (84, 15, 157), (116, 20, 159),
@@ -147,11 +171,10 @@ class LanTest(unittest.TestCase):
                 now = 0.0
                 sent_at = []
                 with patch.object(self.lan.time, "monotonic", lambda: now):
-                    pilot = Pilot("127.0.0.1")
+                    pilot = self.pilot()
                     pilot.phase = "active"
                     pilot.mode = self.lan.PILOT_MODE
-                    robot = self.reader("127.0.0.1", auto_auth=False)
-                    robot.open_reader(self.tls)
+                    robot = self.authenticated_reader()
                     robot.mode = self.lan.PILOT_MODE
                     robot.posture = 50000
 
@@ -181,10 +204,8 @@ class LanTest(unittest.TestCase):
                 self.assertFalse(pilot.moving)
 
     def test_panel_reads_state_without_entering_pilot(self):
-        from loona_pilot_panel import Pilot
-
         p = self.protocol
-        pilot = Pilot("127.0.0.1", reader_factory=self.reader)
+        pilot = self.pilot()
         self.tls.recv.side_effect = [
             p.encode_frame(p.COMM_CONNECT_INIT, json.dumps(self.auth).encode()),
             p.encode_frame(p.COMM_CURRENT_MODE, p.int32(1))
@@ -192,8 +213,7 @@ class LanTest(unittest.TestCase):
             + p.encode_frame(p.COMM_ASK_VERSION, b"robot 1.5.22")
             + p.encode_frame(p.SYSTEM_SETTING, p.int32(p.SYSTEM_SETTING_GET_INFO) + b'{"volume": "30"}'),
         ]
-        with patch("loona_pilot_panel.PROFILE", self.lan.PROFILE):
-            pilot.run(read_only=True)
+        pilot.run(read_only=True)
         self.assertEqual(self.drive_frames(), [])
         self.assertEqual([frame.command for frame in self.commands[-4:]], [
             p.COMM_CURRENT_MODE, p.COMM_BATTERY, p.COMM_ASK_VERSION, p.SYSTEM_SETTING,
@@ -203,16 +223,13 @@ class LanTest(unittest.TestCase):
                           readings["mode"]), (43, "1.5.22", 30, 1))
 
     def test_panel_stops_preset_as_well_as_wheels(self):
-        from loona_pilot_panel import Pilot
-
         p = self.protocol
         now = 0.0
         with patch.object(self.lan.time, "monotonic", lambda: now):
-            pilot = Pilot("127.0.0.1")
+            pilot = self.pilot()
             pilot.phase = "active"
             pilot.mode = self.lan.PILOT_MODE
-            robot = self.reader("127.0.0.1", auto_auth=False)
-            robot.open_reader(self.tls)
+            robot = self.authenticated_reader()
             robot.mode = self.lan.PILOT_MODE
             robot.posture = 50000
             with self.assertRaisesRegex(ValueError, "Potwierdź"):
@@ -234,16 +251,15 @@ class LanTest(unittest.TestCase):
         ])
 
     def test_panel_media_signals_on_existing_session_and_preserves_pilot_on_close(self):
-        from loona_pilot_panel import Pilot, PilotMedia, wrtc
+        from loona_pilot_panel import PilotMedia, wrtc
 
         p = self.protocol
-        pilot = Pilot("127.0.0.1")
-        robot = self.reader("127.0.0.1", auto_auth=False)
-        robot.open_reader(self.tls)
+        pilot = self.pilot()
+        robot = self.authenticated_reader()
         media = pilot.media = PilotMedia(robot)
         media.request()
         self.assertEqual(media.phase, "connecting")
-        media.receive(p.Frame(wrtc.CMD, wrtc._sig(wrtc.SUB_SESSION, {
+        media.receive(p.Frame(wrtc.CMD, wrtc.encode_message(wrtc.SUB_SESSION, {
             "session_type": wrtc.ST_ACCEPTED, "result": True,
         })))
         self.assertEqual(media.to_browser.get_nowait(), {"type": "go"})
@@ -256,20 +272,17 @@ class LanTest(unittest.TestCase):
         self.assertEqual(media.to_browser.get_nowait(), {"type": "closed"})
         start, opening, offer, closing = self.drive_frames()
         self.assertEqual(start, p.ints32(wrtc.SUB_REMOTE_START, 0))
-        self.assertEqual(wrtc._parse(opening)[1]["session_type"], wrtc.ST_START)
-        self.assertEqual(wrtc._parse(offer)[1]["action"], wrtc.ACT_SDP_OFFER)
-        self.assertEqual(wrtc._parse(closing)[1]["session_type"], wrtc.ST_STOP)
+        self.assertEqual(wrtc.decode_message(opening)[1]["session_type"], wrtc.ST_START)
+        self.assertEqual(wrtc.decode_message(offer)[1]["action"], wrtc.ACT_SDP_OFFER)
+        self.assertEqual(wrtc.decode_message(closing)[1]["session_type"], wrtc.ST_STOP)
 
     def test_panel_dance_uses_its_own_mode_and_waits_for_acceptance(self):
-        from loona_pilot_panel import Pilot
-
         p = self.protocol
         for result in (0, 1):
             with self.subTest(result=result):
                 self.commands.clear()
-                pilot = Pilot("127.0.0.1")
-                robot = self.reader("127.0.0.1", auto_auth=False)
-                robot.open_reader(self.tls)
+                pilot = self.pilot()
+                robot = self.authenticated_reader()
                 response = [p.Frame(p.GAME_DANCE, p.ints32(1, result)),
                             p.Frame(p.GAME_DANCE, p.ints32(201, 0)),
                             p.Frame(p.GAME_DANCE, p.ints32(3, 0))]
@@ -298,10 +311,12 @@ class LanTest(unittest.TestCase):
 
         self.tls.recv.side_effect = reply
         with (patch.object(self.lan.time, "monotonic", lambda: now),
-              patch.object(self.lan.time, "sleep"),
               patch.object(self.lan, "OBSERVATION_SECONDS", 7)):
-            self.lan.run("127.0.0.1", "turn-stop", self.fingerprint)
-        self.connect.assert_called_once()
+            robot = self.authenticated_reader()
+            robot.confirm_pilot()
+            robot.steer(270)
+            robot.steer()
+            robot.observe_after_stop()
         stop_index = next(i for i, frame in enumerate(self.commands)
                           if frame.command == p.CONTROL_DRIVE_MODEL and frame.body == stop)
         self.assertEqual([frame.command for frame in self.commands[stop_index + 1:]],

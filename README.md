@@ -1,6 +1,6 @@
 # Loona-Robot
 
-**Current release:** The web panel requires `project_loona` to connect to the robot. Our standalone status client is in development. It passes tests without that library, but a status read on a physical Loona still requires a client certificate accepted by the robot.
+**Connecting to Loona:** The hardware-tested setup uses `project_loona`. An opt-in native connection for status, steering, camera and two-way audio uses our own code and has been tested with simulators. It requires a local account profile and a client certificate accepted by the robot. [Native LAN connection](#native-lan-connection)
 
 [![Windows CI](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](requirements.txt)
@@ -38,7 +38,7 @@ Set-Location Loona-Robot
 | Windows and Python 3.13 | Install Python with the `py` launcher and pip. In a new PowerShell window, check `py -3.13 --version`. [Python on Windows](https://docs.python.org/3.13/using/windows.html) |
 | Python packages | The launcher creates a local `.venv` and installs **FastAPI** and **Uvicorn** from [requirements.txt](requirements.txt). Pip installs their dependencies automatically. |
 | Browser | Use Chrome or Edge for video and audio. Allow access to the Windows microphone the first time you want to talk through Loona. |
-| LAN client | The current release uses a separately installed copy of `project_loona` to connect to the robot. We tested revision `8539e662`. Place it in `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` or set `$env:LOONA_SDK_DIR = 'C:\path\to\project_loona'` before launching. The folder should contain `loona\client.py` and `tools\loona_login.py`. |
+| LAN client | For the hardware-tested connection, use revision `8539e662` of `project_loona`. Place it in `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` or set `$env:LOONA_SDK_DIR = 'C:\path\to\project_loona'` before launching. The folder should contain `loona\client.py` and `tools\loona_login.py`. |
 | Your Loona | Set up the robot in Hello Loona and link it to your own account. Wake the robot and connect it to the same local network as your computer. Find the address in your router's device list. Use an existing local profile or have your KEYi region and sign-in details ready. |
 
 Internet access is needed to download packages and sign in to KEYi. Node.js is used only for the JavaScript syntax check in CI.
@@ -118,9 +118,11 @@ Invoke-RestMethod "$loonaApi/operations/$($read.id)"
 Invoke-RestMethod "$loonaApi/status"
 ```
 
-### Standalone status client
+### Native LAN connection
 
-To use the native status client from the web panel, add a `[tls]` section to `loona.local.toml` with local file paths for `ca`, `client_cert` and `client_key`. Start the panel normally and select **Read status**. This mode supports monitoring only and uses the same saved profile and fingerprint as the CLI.
+To use the native connection in the web panel, add a `[tls]` section to `loona.local.toml` with local file paths for `ca`, `client_cert` and `client_key`. Use the saved account profile and verified robot fingerprint. Start the panel normally and select **Read status** before opening the pilot. The same `/api/v1` endpoints serve status, controls and media.
+
+The standalone command below limits the session to reading status.
 
 `loona_status` uses the Python standard library. It reads the battery, firmware and operating mode without opening the pilot. Use your saved account profile and verified device fingerprint in `loona.local.toml`, a trusted device CA, and a client certificate and key authorized for your installation.
 
@@ -128,7 +130,7 @@ To use the native status client from the web panel, add a `[tls]` section to `lo
 py -3.13 -m loona_status --ca PATH_TO_CA --client-cert PATH_TO_CERT --client-key PATH_TO_KEY
 ```
 
-Add `--check-config` to validate the local profile and TLS files without connecting. The status client has been tested with a simulated device. The device test requires a client identity accepted by the robot. The web pilot currently uses the separate `project_loona` setup above.
+Add `--check-config` to validate the local profile and TLS files without connecting. The native connection remains to be verified on a physical Loona using a client identity accepted by the robot.
 
 ## Pre-release checks
 
@@ -138,4 +140,4 @@ Add `--check-config` to validate the local profile and TLS files without connect
 
 This checks package consistency, the API and setup tests, the OpenAPI contract, JavaScript syntax when Node.js is available, and Git for private files and PEM private key markers. `-Audit` also checks the installed packages against known vulnerabilities with `pip-audit`. The audit tool runs in a separate `.venv-audit` environment.
 
-Windows CI runs the same checks as **Windows tests and dependency audit**. Tests use fakes. Checks that need the local SDK or other optional tools report skips. This covers repository files and packages installed in the panel's Python environment. [CI workflow](.github/workflows/ci.yml) · [pip-audit scope](https://github.com/pypa/pip-audit)
+Windows CI runs the same checks as **Windows tests and dependency audit**. Robot and media protocol tests use simulated peers and run without `project_loona`. [CI workflow](.github/workflows/ci.yml) · [pip-audit scope](https://github.com/pypa/pip-audit)

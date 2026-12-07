@@ -1,6 +1,6 @@
 # Loona-Robot
 
-**Obecne wydanie** wymaga `project_loona`, żeby panel WWW połączył się z robotem. Własny klient odczytu jest w trakcie prac. Przechodzi testy bez tej biblioteki, a fizyczny odczyt stanu nadal wymaga certyfikatu klienta akceptowanego przez Loonę.
+**Połączenie z Looną:** Tryb sprawdzony na fizycznym robocie korzysta z `project_loona`. Opcjonalny tryb natywny do odczytu, sterowania, kamery i dwukierunkowego audio używa naszego kodu i przeszedł testy na symulatorach. Wymaga zapisanego profilu konta i certyfikatu klienta akceptowanego przez robota. [Natywne połączenie LAN](#natywne-połączenie-lan)
 
 [![CI na Windows](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](requirements.txt)
@@ -38,7 +38,7 @@ Set-Location Loona-Robot
 | Windows i Python 3.13 | Zainstaluj Python z launcherem `py` i pipem. W nowym oknie PowerShell sprawdź `py -3.13 --version`. [Instrukcja Pythona dla Windows](https://docs.python.org/3.13/using/windows.html) |
 | Pakiety Pythona | Launcher tworzy lokalne `.venv` i instaluje **FastAPI** oraz **Uvicorn** z [requirements.txt](requirements.txt). Pip pobiera ich zależności automatycznie. |
 | Przeglądarka | Do panelu z kamerą i dźwiękiem użyj Chrome lub Edge. Na nadawanie z mikrofonu Windows zezwalasz w przeglądarce przy pierwszej próbie. |
-| Klient LAN | Obecne wydanie łączy się z robotem przez osobno instalowane `project_loona`. Sprawdziliśmy rewizję `8539e662`. Umieść ją w `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` albo przed uruchomieniem ustaw `$env:LOONA_SDK_DIR = 'C:\ścieżka\do\project_loona'`. Katalog powinien zawierać `loona\client.py` i `tools\loona_login.py`. |
+| Klient LAN | Tryb sprawdzony na fizycznym robocie korzysta z rewizji `8539e662` biblioteki `project_loona`. Umieść ją w `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` albo przed uruchomieniem ustaw `$env:LOONA_SDK_DIR = 'C:\ścieżka\do\project_loona'`. Katalog powinien zawierać `loona\client.py` i `tools\loona_login.py`. |
 | Własna Loona | Skonfiguruj robota w Hello Loona i powiąż z własnym kontem. Wybudź go i połącz z tą samą siecią lokalną co komputer. Adres IP odczytasz z listy urządzeń routera. Skorzystaj z istniejącego profilu albo przygotuj region i dane logowania KEYi. |
 
 Internet jest potrzebny przy pobieraniu pakietów i przy logowaniu do KEYi. Node.js służy wyłącznie do sprawdzenia składni JavaScript w CI.
@@ -121,9 +121,11 @@ Invoke-RestMethod "$loonaApi/status"
 
 Odczyt stanu odpytywany poza sesją pilota nie przełącza robota na sterowanie. Przy ruchu pole `operator_ready` wymaga jawnego potwierdzenia. STOP zachowuje aktywną sesję. Zwolnienie pilota to oddzielne polecenie i może przywrócić autonomię robota. Wartości `moving` i `stop_sent` w polu `drive_state` opisują wysłane komendy. Fizyczny efekt ocenia operator.
 
-### Samodzielny klient odczytu stanu
+### Natywne połączenie LAN
 
-Aby użyć własnego klienta w panelu WWW, dodaj do `loona.local.toml` sekcję `[tls]` z lokalnymi ścieżkami `ca`, `client_cert` i `client_key`. Uruchom panel i wybierz **Odczytaj stan**. Ten tryb służy wyłącznie do odczytu i korzysta z tego samego profilu i odcisku co CLI.
+Aby użyć własnego klienta w panelu WWW, dodaj do `loona.local.toml` sekcję `[tls]` z lokalnymi ścieżkami `ca`, `client_cert` i `client_key`. Użyj zapisanego profilu konta i sprawdzonego odcisku robota. Uruchom panel i wybierz **Odczytaj stan** przed otwarciem pilota. Stan, sterowanie i media są pod tymi samymi ścieżkami `/api/v1`.
+
+Poniższe polecenie ogranicza sesję do odczytu stanu.
 
 `loona_status` używa biblioteki standardowej Pythona. Odczytuje baterię, firmware i tryb bez uruchamiania pilota. Potrzebuje zapisanego profilu konta i zweryfikowanego odcisku robota w `loona.local.toml`, zaufanego CA urządzenia oraz certyfikatu klienta z kluczem dla Twojej instalacji.
 
@@ -131,7 +133,7 @@ Aby użyć własnego klienta w panelu WWW, dodaj do `loona.local.toml` sekcję `
 py -3.13 -m loona_status --ca SCIEZKA_CA --client-cert SCIEZKA_CERTYFIKATU --client-key SCIEZKA_KLUCZA
 ```
 
-Dodaj `--check-config`, aby sprawdzić lokalny profil i pliki TLS bez połączenia. Klient odczytu przeszedł testy z symulowanym urządzeniem. Próba z robotem wymaga zaakceptowanej przez niego tożsamości klienta. Panel WWW korzysta obecnie z osobno przygotowanego `project_loona` według instrukcji powyżej.
+Dodaj `--check-config`, aby sprawdzić lokalny profil i pliki TLS bez połączenia. Natywne połączenie pozostaje do sprawdzenia na fizycznej Loonie z akceptowanym certyfikatem klienta.
 
 ## Kontrola przed wydaniem
 
@@ -141,4 +143,4 @@ Dodaj `--check-config`, aby sprawdzić lokalny profil i pliki TLS bez połączen
 
 Polecenie sprawdza pakiety, testy API i konfiguracji, kontrakt OpenAPI, składnię JavaScript, jeśli jest dostępny Node.js, oraz obecność prywatnych plików i nagłówków kluczy PEM w Git. `-Audit` dodatkowo sprawdza zainstalowane pakiety w bazie znanych podatności przez `pip-audit`. Narzędzie audytu trafia do osobnego środowiska `.venv-audit`.
 
-Windows CI uruchamia te same kontrole jako **Windows tests and dependency audit**. Testy korzystają z atrap, a testy wymagające lokalnej kopii `project_loona` lub dodatkowych narzędzi raportują pominięcie. Zakres kontroli obejmuje kod z repozytorium i pakiety z jego środowiska. [Workflow CI](.github/workflows/ci.yml) · [Zakres audytu pip-audit](https://github.com/pypa/pip-audit)
+Windows CI uruchamia te same kontrole jako **Windows tests and dependency audit**. Testy robota i protokołu mediów używają symulatorów i działają bez `project_loona`. [Workflow CI](.github/workflows/ci.yml) · [Zakres audytu pip-audit](https://github.com/pypa/pip-audit)

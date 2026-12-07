@@ -14,11 +14,11 @@ import struct
 import time
 import tomllib
 
+import loona_protocol as protocol
 from loona_setup import load_profile, valid_profile
 
 
 PORT = 9676
-AUTH, HEARTBEAT, BATTERY, MODE, FIRMWARE = 1, 2, 3, 4, 8
 MAX_FRAME = 65536
 CONNECT_TIMEOUT = 4.0
 REPLY_TIMEOUT = 3.0
@@ -43,11 +43,11 @@ class ReadSession:
         self.next_heartbeat = 0.0
 
     def _send(self, command, payload=b""):
-        self.stream.sendall(struct.pack("<II", 4 + len(payload), command) + payload)
+        self.stream.sendall(protocol.encode_frame(command, payload))
 
     def _heartbeat(self):
         self.stream.settimeout(REPLY_TIMEOUT)
-        self._send(HEARTBEAT)
+        self._send(protocol.COMM_HEARTBEAT)
         self.next_heartbeat = time.monotonic() + HEARTBEAT_INTERVAL
 
     def _read_exactly(self, count, deadline):
@@ -84,7 +84,7 @@ class ReadSession:
     def read(self, profile):
         self._heartbeat()
         identity = {"id": str(profile["user_id"]), "host": profile["host"], "guide": profile["guide"]}
-        response = self._request(AUTH, json.dumps(identity).encode("utf-8"))
+        response = self._request(protocol.COMM_CONNECT_INIT, json.dumps(identity).encode("utf-8"))
         try:
             authorization = json.loads(response)
         except ValueError:
@@ -92,34 +92,37 @@ class ReadSession:
         if not isinstance(authorization, dict) or authorization.get("res") is not True:
             raise StatusError("Loona did not authorize this account.")
 
-        mode = self._request(MODE)
+        mode = self._request(protocol.COMM_CURRENT_MODE)
         if len(mode) < 4 or (mode_number := int.from_bytes(mode[:4], "little", signed=True)) < 0:
             raise StatusError("Loona returned an invalid operating mode.")
-        battery = self._request(BATTERY)
+        battery = self._request(protocol.COMM_BATTERY)
         if len(battery) < 2 or (percent := int.from_bytes(battery[:2], "little")) > 100:
             raise StatusError("Loona returned an invalid battery reading.")
-        firmware = VERSION.search(self._request(FIRMWARE))
+        firmware = VERSION.search(self._request(protocol.COMM_ASK_VERSION))
         if not firmware:
             raise StatusError("Loona returned no firmware version.")
         return Status(percent, firmware[0].decode("ascii"), mode_number)
 
 
-def prepare_connection(host, fingerprint, profile, *, ca, client_cert, client_key):
+def prepare_tls(host, fingerprint, *, ca, client_cert, client_key):
     ip = ipaddress.ip_address(host)
     if ip.is_global or ip.is_unspecified or ip.is_multicast:
         raise StatusError("Use the private IP address of your Loona.")
     pin = fingerprint.replace(":", "").lower()
     if not re.fullmatch(r"[0-9a-f]{64}", pin):
         raise StatusError("Set the verified SHA-256 fingerprint of your Loona.")
-    if not valid_profile(profile):
-        raise StatusError("Set a saved profile for the account paired with your Loona.")
-
     context = ssl.create_default_context(cafile=str(ca))
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     # The pinned fingerprint identifies the device in place of a DNS name.
     context.check_hostname = False
     context.load_cert_chain(certfile=str(client_cert), keyfile=str(client_key))
     return pin, context
+
+
+def prepare_connection(host, fingerprint, profile, *, ca, client_cert, client_key):
+    if not valid_profile(profile):
+        raise StatusError("Set a saved profile for the account paired with your Loona.")
+    return prepare_tls(host, fingerprint, ca=ca, client_cert=client_cert, client_key=client_key)
 
 
 def read_status(host, fingerprint, profile, *, ca, client_cert, client_key):

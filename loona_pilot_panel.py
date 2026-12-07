@@ -17,8 +17,8 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-from loona_lan import (MOVEMENTS, PILOT_MODE, PILOT_POSE, PILOT_SPEED, PROFILE, PULSE_SECONDS,
-                       Reader, authenticate, protocol)
+from loona_native_lan import (MOVEMENTS, PILOT_MODE, PILOT_POSE, PILOT_SPEED, PROFILE, PULSE_SECONDS,
+                              Reader, authenticate, protocol)
 from loona_webrtc import CameraSession, PAGE as MEDIA_PAGE, Video, chrome_path, wrtc
 
 
@@ -754,6 +754,8 @@ class PanelHandler(BaseHTTPRequestHandler):
 
 
 def main():
+    from loona_lan import Reader as LegacyReader
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", required=True)
     parser.add_argument("--fingerprint", required=True, help="Odcisk SHA-256 certyfikatu robota.")
@@ -761,7 +763,7 @@ def main():
     parser.add_argument("--open-browser", action="store_true",
                         help="Otwórz panel w Chrome lub Edge z lokalnymi kandydatami WebRTC.")
     args = parser.parse_args()
-    pilot = Pilot(args.host, reader_factory=partial(Reader, fingerprint=args.fingerprint))
+    pilot = Pilot(args.host, reader_factory=partial(LegacyReader, fingerprint=args.fingerprint))
     with ThreadingHTTPServer(("127.0.0.1", args.port), PanelHandler) as server, ExitStack() as stack:
         server.authority = f"127.0.0.1:{server.server_port}"
         server.pilot = pilot

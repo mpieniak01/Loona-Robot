@@ -5,3 +5,9 @@ certificate_sha256 = ""
 # Domyślnie usługa korzysta z istniejącego katalogu %LOCALAPPDATA%/LoonaRobot.
 # profile = "%LOCALAPPDATA%/LoonaRobot/account.json"
 # sdk_dir = "%LOCALAPPDATA%/LoonaRobot/project_loona-8539e662"
+
+# Optional native connection with an existing account profile and local TLS identity.
+# [tls]
+# ca = "ca.pem"
+# client_cert = "client.pem"
+# client_key = "client.key"
