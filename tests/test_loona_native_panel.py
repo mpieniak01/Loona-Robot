@@ -152,3 +152,39 @@ class NativePanelTest(unittest.TestCase):
             call(("fd00::10", 9676), timeout=4),
             call(("192.168.10.2", 9676), timeout=4),
         ])
+
+
+    def test_temporary_account_does_not_replace_the_saved_profile(self):
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
+        profile_path = directory / "owner.json"
+        setup = Setup(directory / "loona.local.toml", {"profile": profile_path.name})
+        temporary = {**PROFILE, "user_id": 456}
+        readings = {"battery": 87, "mode": 1, "firmware": "1.5.22", "volume": 23}
+        with (patch("loona_keyi.account_profile", return_value=temporary),
+              patch("loona_setup.verify_device", return_value=readings) as verify):
+            setup.apply("192.0.2.10", FINGERPRINT, region="EU")
+            self.assertFalse(setup.info()["saved_account"])
+            self.assertIsNone(setup.saved_profile())
+            self.assertEqual(setup.pilot.profile, temporary)
+
+            profile_path.write_text(json.dumps(PROFILE), encoding="utf-8")
+            self.assertTrue(setup.info()["saved_account"])
+            setup.apply("192.0.2.10", FINGERPRINT)
+            verify.assert_called_with("192.0.2.10", FINGERPRINT, PROFILE, setup.tls)
+            self.assertEqual(setup.pilot.profile, PROFILE)
+
+    def test_status_reports_busy_while_reconfiguring_an_existing_pilot(self):
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
+        setup = Setup(directory / "loona.local.toml", {"account": PROFILE},
+                      host="192.0.2.10", pin=FINGERPRINT)
+        self.assertFalse(setup.status()["busy"])
+
+        def verify(*_args):
+            status = setup.status()
+            self.assertEqual(status["phase"], "idle")
+            self.assertTrue(status["busy"])
+            return {"mode": 1, "battery": 87, "firmware": "1.5.22", "volume": 23}
+
+        with patch("loona_setup.verify_device", side_effect=verify):
+            setup.apply("192.0.2.10", FINGERPRINT)
+        self.assertFalse(setup.status()["busy"])

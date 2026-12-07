@@ -146,18 +146,15 @@ def verify_device(host, fingerprint, profile, tls):
 
 class Setup:
     def __init__(self, path, config, *, host=None, pin=None):
-        from loona_status import configured_profile, configured_tls
+        from loona_status import configured_tls
 
         self.path = path
         self.config = config
         self.tls = configured_tls(path, config)
-        profile = configured_profile(path, config)
-        if not valid_profile(profile):
-            profile = None
+        profile = self.saved_profile()
         self.lock = threading.Lock()
         self.configuring = False
         self.host = host
-        self.profile = profile
         self.remembered = bool(host and pin and profile)
         self.pilot = self.make_pilot(host, pin, profile) if self.remembered else None
 
@@ -173,8 +170,6 @@ class Setup:
     def saved_profile(self):
         from loona_status import configured_profile
 
-        if self.profile is not None:
-            return self.profile
         profile = configured_profile(self.path, self.config)
         return profile if valid_profile(profile) else None
 
@@ -209,7 +204,9 @@ class Setup:
                 except OSError:
                     raise SetupError("save_failed", "Could not save the local configuration.") from None
             with self.lock:
-                self.pilot, self.profile, self.host = new_pilot, profile, host
+                if remember:
+                    self.config = {**self.config, "account": profile}
+                self.pilot, self.host = new_pilot, host
                 self.remembered = remember
             return {"readings": readings, "remembered": remember}
         finally:
@@ -219,7 +216,8 @@ class Setup:
     def status(self, *, touch=True):
         with self.lock:
             if self.pilot:
-                return self.pilot.status(touch=touch)
+                status = self.pilot.status(touch=touch)
+                return {**status, "busy": self.configuring or status["busy"]}
             return {"phase": "idle", "mode": None, "posture": None, "busy": self.configuring,
                     "events": [], "readings": None, "media": None, "drive_state": "unknown"}
 

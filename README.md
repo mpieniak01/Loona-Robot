@@ -54,7 +54,7 @@ Internet access is needed to download packages. Node.js is used only for the Jav
 3. Start the panel and open **Loona setup**. Enter the address, select **Inspect device**, and confirm the displayed fingerprint.
 4. Select a saved account or enter your Hello Loona region, email address, and password. To keep the settings between runs, select the option to save them before connecting. The panel verifies the account on the robot before saving its address, fingerprint, and profile to TOML.
 
-Use `.\start.ps1 -Setup` to complete setup in the terminal. The command `py -3.13 -m loona_api login` signs in to KEYi and saves a separate account profile. Use `py -3.13 -m loona_api fingerprint --host ADDRESS` to read the robot's fingerprint. Signing in to a new account requires access to the KEYi service. The password is only used for the sign-in request.
+Use `.\start.ps1 -Setup` to complete setup in the terminal. For the individual commands below, first run `.\start.ps1 -InstallOnly`. The command `.\.venv\Scripts\python.exe -m loona_api login` signs in to KEYi and saves a separate account profile. Use `.\.venv\Scripts\python.exe -m loona_api fingerprint --host ADDRESS` to read the robot's fingerprint. Signing in to a new account requires access to the KEYi service. The password is only used for the sign-in request.
 
 ### Windows file locations
 

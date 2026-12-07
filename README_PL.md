@@ -55,7 +55,7 @@ Internet jest potrzebny do pobrania pakietów. Node.js służy wyłącznie do sp
 3. Uruchom panel i otwórz **Konfigurację Loony**. Wpisz adres, wybierz **Sprawdź urządzenie** i potwierdź wyświetlony odcisk.
 4. Wybierz zapisane konto albo podaj region, e-mail i hasło do Hello Loona. Jeżeli chcesz zapamiętać ustawienia, zaznacz odpowiednią opcję przed wybraniem **Sprawdź konto i połącz**. Panel weryfikuje profil na robocie przed zapisaniem adresu, odcisku i profilu do TOML.
 
-Konfigurację można też przejść w terminalu za pomocą `.\start.ps1 -Setup`. Polecenie `py -3.13 -m loona_api login` loguje do KEYi i zapisuje osobny profil konta, a `py -3.13 -m loona_api fingerprint --host ADRES` odczytuje odcisk robota. Logowanie nowego konta wymaga dostępu do usługi KEYi. Hasło jest używane do żądania logowania i nie jest zapisywane lokalnie.
+Konfigurację można też przejść w terminalu za pomocą `.\start.ps1 -Setup`. Przed użyciem poniższych poleceń uruchom `.\start.ps1 -InstallOnly`. Polecenie `.\.venv\Scripts\python.exe -m loona_api login` loguje do KEYi i zapisuje osobny profil konta, a `.\.venv\Scripts\python.exe -m loona_api fingerprint --host ADRES` odczytuje odcisk robota. Logowanie nowego konta wymaga dostępu do usługi KEYi. Hasło jest używane do żądania logowania i nie jest zapisywane lokalnie.
 
 ### Gdzie Windows przechowuje pliki
 

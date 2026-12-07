@@ -44,6 +44,7 @@ let wantsMediaUntil = 0;
 let ownedMediaId;
 let mountedMediaId;
 let configuration;
+let setupRequest = 0;
 let inspectedHost;
 let inspecting = false;
 let applyingSetup = false;
@@ -371,6 +372,7 @@ async function poll() {
 loadCapabilities();
 poll();
 
+const setupCard = byId("setup-card");
 const setupForm = byId("setup-form");
 const hostField = byId("setup-host");
 const accountField = byId("setup-account");
@@ -383,21 +385,25 @@ function renderSetup() {
   const newAccount = accountField.value === "new";
   byId("setup-credentials").hidden = !newAccount;
   byId("setup-email").required = byId("setup-password").required = newAccount;
+  byId("setup-email").disabled = byId("setup-password").disabled = !newAccount;
   inspectButton.disabled = inspecting || applyingSetup || !hostField.value.trim();
   applyButton.disabled = inspecting || applyingSetup || !trustField.checked ||
     !fingerprintField.textContent || inspectedHost !== hostField.value.trim();
 }
 
-async function loadSetup() {
+async function loadSetup({refresh = false} = {}) {
+  const requestId = ++setupRequest;
+  let current;
   try {
-    configuration = await request("/setup");
+    current = await request("/setup");
   } catch {
     return;
   }
-  const card = byId("setup-card");
-  card.hidden = false;
-  if (!configuration.configured) card.open = true;
-  if (!hostField.value) hostField.value = configuration.host || "";
+  if (requestId !== setupRequest || (refresh && (inspecting || applyingSetup))) return;
+  configuration = current;
+  setupCard.hidden = false;
+  if (!refresh && !configuration.configured) setupCard.open = true;
+  if (!refresh && !hostField.value) hostField.value = configuration.host || "";
   const saved = accountField.querySelector('[value="saved"]');
   saved.disabled = !configuration.saved_account;
   if (!configuration.saved_account) accountField.value = "new";
@@ -473,7 +479,7 @@ setupForm.addEventListener("submit", async event => {
     delete body.account;
     const result = await pending;
     await loadSetup();
-    accountField.value = "saved";
+    if (result.remembered && configuration?.saved_account) accountField.value = "saved";
     byId("setup-email").value = "";
     ready.checked = false;
     clearFingerprint();
@@ -487,4 +493,11 @@ setupForm.addEventListener("submit", async event => {
     renderSetup();
   }
 });
-loadSetup();
+
+async function pollSetup() {
+  if (setupCard.open && !inspecting && !applyingSetup) {
+    await loadSetup({refresh: true});
+  }
+  setTimeout(pollSetup, 4000);
+}
+loadSetup().then(pollSetup);
