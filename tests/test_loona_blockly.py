@@ -10,14 +10,15 @@ from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 from loona_robot import protocol
-from loona_robot.blockly import ProgramCancelled, run_ear_lights, serve_archive
-from loona_robot.controller import PILOT_MODE, Pilot
+from loona_robot.blockly import InvalidDisplayMedia, ProgramCancelled, display_archive, run_ear_lights, serve_archive
+from loona_robot.controller import PILOT_MODE, Pilot, PilotMedia
 
 
 class BlocklyRobot:
-    def __init__(self, *, reject=False):
+    def __init__(self, *, reject=False, execution_error=False):
         self.reject = reject
-        self.mode = PILOT_MODE
+        self.execution_error = execution_error
+        self.mode = self.wire_mode = PILOT_MODE
         self.posture = 50000
         self.battery, self.firmware, self.volume, self.brightness = 55, "1.5.22", 23, 40
         self.frames = []
@@ -28,24 +29,28 @@ class BlocklyRobot:
     def send(self, command, body=b""):
         self.frames.append((command, body))
         if command == protocol.COMM_CURRENT_MODE:
-            self.replies.append(protocol.Frame(command, protocol.int32(self.mode)))
+            self.replies.append(protocol.Frame(command, protocol.int32(self.wire_mode)))
+        if command == protocol.CONTROL_DRIVE_MODEL and body == protocol.ints32(2, 0):
+            self.wire_mode = 1
+            self.replies.append(protocol.Frame(command, protocol.ints32(2, 0)))
         if command != protocol.PROGRAM_GAME_MODE:
             return
         kind = int.from_bytes(body[:4], "little")
         if kind == 1:
             self.replies.append(protocol.Frame(command, protocol.ints32(1, int(self.reject))))
         if kind == 3:
-            self.mode = 20000
+            self.wire_mode = 20000
             self.url = json.loads(body[4:])["url"]
             with urlopen(Request(self.url, method="HEAD"), timeout=2) as response:
                 self.archive_headers = response.headers
                 self.head_body = response.read()
             with urlopen(self.url, timeout=2) as archive:
                 self.download = archive.read()
+            result = b'{"error":"unsupported"}' if self.execution_error else b'{"error":""}'
             self.replies.extend([
-                protocol.Frame(protocol.COMM_CURRENT_MODE, protocol.int32(self.mode)),
+                protocol.Frame(protocol.COMM_CURRENT_MODE, protocol.int32(self.wire_mode)),
                 protocol.Frame(command, protocol.ints32(3, 0)),
-                protocol.Frame(command, protocol.int32(2) + b'{"error":""}'),
+                protocol.Frame(command, protocol.int32(2) + result),
             ])
 
     def program_addresses(self):
@@ -56,13 +61,15 @@ class BlocklyRobot:
         match = None
         while self.replies:
             frame = self.replies.popleft()
+            if frame.command == protocol.COMM_CURRENT_MODE:
+                self.mode = int.from_bytes(frame.body[:4], "little")
             if matches(frame) and match is None:
                 match = frame
         return match
 
     def confirm_pilot(self):
         self.pilot_confirmations += 1
-        self.mode = PILOT_MODE
+        self.mode = self.wire_mode = PILOT_MODE
 
 
 class BlocklyTest(unittest.TestCase):
@@ -96,6 +103,62 @@ class BlocklyTest(unittest.TestCase):
         with ZipFile(BytesIO(robot.download)) as archive:
             self.assertEqual(archive.namelist(), ["graphical.py"])
             self.assertIn(b"module_obj.execute_ear_status(0,0)", archive.read("graphical.py"))
+
+    def test_display_reuses_download_and_restores_pilot_after_success_and_error(self):
+        def box(kind, data):
+            return (8 + len(data)).to_bytes(4, "big") + kind + data
+
+        jpg = b"\xff\xd8\xfffixture\xff\xd9"
+        mp4 = box(b"ftyp", b"isom") + box(b"moov", b"fixture") + box(b"mdat", b"video")
+        for mime, data, filename, snippet, error in (
+            ("image/jpeg", jpg, "display.jpg", b'execute_svg("./display.jpg")', False),
+            ("video/mp4", mp4, "display.mp4", b'play_video("display.mp4",True)', False),
+            ("video/mp4", mp4, "display.mp4", b'play_video("display.mp4",True)', True),
+        ):
+            with self.subTest(mime=mime, playback_error=error):
+                robot = BlocklyRobot(execution_error=error)
+                pilot = Pilot("127.0.0.1")
+                pilot.phase, pilot.mode = "active", PILOT_MODE
+                pilot.drive_state = "stop_sent"
+                previous_media = pilot.media = PilotMedia(robot)
+                previous_media.phase = "connected"
+                operation = pilot.submit("blockly-display", {"content_type": mime, "data": data})
+                receive = robot.receive_until
+
+                def receive_until(matches, timeout):
+                    if pilot.operation(operation["id"])["state"] in ("completed", "failed"):
+                        pilot.submit("close", {})
+                    return receive(matches, timeout)
+
+                robot.receive_until = receive_until
+                pilot.drive_session(robot)
+
+                self.assertEqual(pilot.operation(operation["id"])["state"], "failed" if error else "completed")
+                self.assertEqual(pilot.mode, PILOT_MODE)
+                self.assertEqual(robot.pilot_confirmations, 1)
+                self.assertIsNone(pilot.media)
+                self.assertIsNone(pilot.media_stopping)
+                self.assertIsNone(pilot.pending_archive)
+                self.assertEqual(previous_media.to_browser.get_nowait(), {"type": "closed"})
+                self.assertEqual(robot.frames[0], (protocol.CONTROL_DRIVE_MODEL, protocol.ints32(2, 0)))
+                self.assertEqual([cmd for cmd, _ in robot.frames], [
+                    protocol.CONTROL_DRIVE_MODEL, protocol.PROGRAM_GAME_MODE,
+                    protocol.PROGRAM_GAME_MODE, protocol.COMM_CURRENT_MODE,
+                ])
+                with ZipFile(BytesIO(robot.download)) as archive:
+                    self.assertEqual(archive.namelist(), ["graphical.py", filename])
+                    self.assertIn(snippet, archive.read("graphical.py"))
+                    self.assertEqual(archive.read(filename), data)
+
+    def test_display_rejects_mislabeled_data_without_queueing(self):
+        pilot = Pilot("127.0.0.1")
+        with self.assertRaises(InvalidDisplayMedia):
+            pilot.submit("blockly-display", {"content_type": "video/mp4", "data": b"not an mp4"})
+        self.assertIsNone(pilot.pending)
+        self.assertNotEqual(
+            display_archive("image/jpeg", b"\xff\xd8\xfffirst\xff\xd9")[0],
+            display_archive("image/jpeg", b"\xff\xd8\xffsecond\xff\xd9")[0],
+        )
 
     def test_range_download_matches_hello_loona(self):
         data = b"0123456789"

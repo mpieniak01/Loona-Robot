@@ -1,8 +1,8 @@
-"""Run the mapped ear LED program over Loona's authenticated LAN session."""
+"""Run packaged Blockly programs over Loona's authenticated LAN session."""
 
 from collections import deque
 from contextlib import contextmanager, suppress
-from hashlib import md5, sha1
+from hashlib import md5, sha1, sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
@@ -10,7 +10,7 @@ import re
 import socket
 from threading import Thread
 import time
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from . import protocol
 
@@ -18,6 +18,13 @@ from . import protocol
 ENTER = 1
 EXIT = 2
 SYNC = 3
+MAX_DISPLAY_BYTES = 8 * 1024 * 1024
+DISPLAY_TYPES = ("image/jpeg", "video/mp4")
+DISPLAY_TIMEOUT = 20
+
+
+class InvalidDisplayMedia(ValueError):
+    """The uploaded content does not match a supported display format."""
 
 
 class ProgramCancelled(Exception):
@@ -32,10 +39,64 @@ def ear_lights_archive(enabled):
         "  module_obj = module.Module()\n"
         f"  module_obj.execute_ear_status(0,{int(enabled)})\n"
     )
+    return program_archive(code)
+
+
+def display_archive(content_type, data):
+    if content_type not in DISPLAY_TYPES:
+        raise InvalidDisplayMedia("Wybierz plik JPG lub MP4.")
+    if not isinstance(data, bytes) or not 0 < len(data) <= MAX_DISPLAY_BYTES:
+        raise InvalidDisplayMedia("Plik musi mieć od 1 bajtu do 8 MiB.")
+    if content_type == "image/jpeg":
+        if not (data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9")):
+            raise InvalidDisplayMedia("Plik nie jest poprawnym JPEG.")
+        filename = "display.jpg"
+        action = '  module_obj.execute_svg("./display.jpg")\n  time.sleep(2)\n'
+    else:
+        if not has_mp4_boxes(data):
+            raise InvalidDisplayMedia("Plik nie jest poprawnym MP4.")
+        filename = "display.mp4"
+        action = '  module_obj.play_video("display.mp4",True)\n'
+    code = (
+        "# coding=utf-8\n"
+        "import time\n"
+        "import module\n"
+        "def start():\n"
+        "  module_obj = module.Module()\n"
+        + action
+    )
+    code += f"# asset sha256: {sha256(data).hexdigest()}\n"
+    return program_archive(code, (filename, data))
+
+
+def has_mp4_boxes(data):
+    remaining = memoryview(data)
+    boxes = set()
+    while len(remaining) >= 8:
+        size = int.from_bytes(remaining[:4], "big")
+        kind = bytes(remaining[4:8])
+        header = 8
+        if size == 1:
+            header = 16
+            size = int.from_bytes(remaining[8:16], "big")
+        elif size == 0:
+            size = len(remaining)
+        if not header <= size <= len(remaining):
+            return False
+        if size > header:
+            boxes.add(kind)
+        remaining = remaining[size:]
+    return not remaining and {b"ftyp", b"moov", b"mdat"} <= boxes
+
+
+def program_archive(code, asset=None):
     name = sha1("".join(code.splitlines()).encode(), usedforsecurity=False).hexdigest() + ".zip"
     archive = BytesIO()
     with ZipFile(archive, "w", compression=ZIP_DEFLATED) as files:
         files.writestr("graphical.py", code)
+        if asset:
+            filename, data = asset
+            files.writestr(filename, data, compress_type=ZIP_STORED)
     return name, archive.getvalue()
 
 
@@ -117,6 +178,11 @@ def serve_archive(local_ip, robot_ip, name, data):
 
 
 def run_ear_lights(robot, enabled, *, receive, cancelled, progress):
+    run_program(robot, ear_lights_archive(enabled), receive=receive, cancelled=cancelled,
+                progress=progress)
+
+
+def run_program(robot, archive, *, receive, cancelled, progress, execution_timeout=5):
     local_ip, robot_ip = robot.program_addresses()
     replies = deque()
 
@@ -144,7 +210,7 @@ def run_ear_lights(robot, enabled, *, receive, cancelled, progress):
             robot.receive_until(collect, min(0.06, max(0, deadline - time.monotonic())))
         raise ValueError(f"Loona nie odpowiedziała na Blockly 101200/{kind}.")
 
-    with serve_archive(local_ip, robot_ip, *ear_lights_archive(enabled)) as url:
+    with serve_archive(local_ip, robot_ip, *archive) as url:
         if cancelled():
             raise ProgramCancelled("Przerwano przed wysłaniem programu Blockly.")
         robot.send(protocol.PROGRAM_GAME_MODE, protocol.int32(ENTER))
@@ -161,7 +227,7 @@ def run_ear_lights(robot, enabled, *, receive, cancelled, progress):
             if wait_for(SYNC, 20) != protocol.int32(0):
                 raise ValueError("Loona nie przyjęła paczki Blockly.")
             progress("confirmed", "Loona przyjęła paczkę Blockly.")
-            result = wait_for(EXIT, 5)
+            result = wait_for(EXIT, execution_timeout)
             exit_needed = False
             if result and result != protocol.int32(0):
                 try:

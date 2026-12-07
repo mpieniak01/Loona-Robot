@@ -204,6 +204,7 @@ class Capabilities(BaseModel):
     pose: dict[PoseAxis, PoseRange]
     brightness: BrightnessRange
     shows: list[ShowNumber]
+    blockly_display: bool = False
     media: MediaCapabilities
 
 

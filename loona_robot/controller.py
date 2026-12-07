@@ -14,10 +14,11 @@ from loona_robot.transport import (MOVEMENTS, PILOT_MODE, PILOT_POSE, PILOT_SPEE
                               Reader, authenticate, protocol)
 from .setup import Setup, connect_device, device_settings, read_local_config
 from .media import CameraSession, Video, wrtc
-from .blockly import ProgramCancelled, run_ear_lights
+from .blockly import DISPLAY_TIMEOUT, ProgramCancelled, display_archive, run_ear_lights, run_program
 
 
 PANEL_TIMEOUT = 30
+BLOCKLY_ACTIONS = ("blockly-ear-lights", "blockly-display")
 READINGS_INTERVAL = 15
 BRIGHTNESS_MIN = 10
 BRIGHTNESS_MAX = 100
@@ -114,6 +115,7 @@ class Pilot:
         self.pose = PILOT_POSE.copy()
         self.moving = False
         self.pending = None
+        self.pending_archive = None
         self.closing_operation = None
         self.worker = None
         self.session_operation = None
@@ -204,6 +206,9 @@ class Pilot:
             self.readings_at = time.monotonic()
 
     def submit(self, action, message):
+        archive = None
+        if action == "blockly-display":
+            archive = display_archive(message.get("content_type"), message.get("data"))
         with self.lock:
             if action == "note":
                 note = message.get("text")
@@ -265,22 +270,24 @@ class Pilot:
                 self.worker.start()
                 return operation.copy()
             if (action not in MOVEMENTS and action not in PRESET_ACTIONS and action not in HEAD_ACTIONS
-                    and action not in ("stand", "pose", "brightness", "blockly-ear-lights")):
+                    and action not in ("stand", "pose", "brightness", *BLOCKLY_ACTIONS)):
                 raise ValueError("Nieznana akcja.")
             if self.phase != "active" or self.mode != PILOT_MODE or self.pending or self.moving:
                 raise ValueError("Poczekaj na gotową sesję i zakończenie poprzedniej komendy.")
-            if self.posture == 40000 and action not in ("stand", "brightness", "blockly-ear-lights"):
+            if self.posture == 40000 and action not in ("stand", "brightness", *BLOCKLY_ACTIONS):
                 raise ValueError("Loona zgłosiła złożoną postawę. Najpierw użyj przycisku Wstań.")
             if action == "stand" and self.posture != 40000:
                 raise ValueError("Przycisk Wstań jest dostępny po sygnale 40000.")
-            if action == "blockly-ear-lights":
-                enabled = message.get("enabled")
-                if type(enabled) is not bool:
-                    raise ValueError("Wybierz, czy włączyć obie diody uszu.")
+            if action in BLOCKLY_ACTIONS:
                 if self.media_request or self.media_stopping or (self.media and self.media.phase != "connected"):
                     raise ValueError("Poczekaj na zakończenie przełączania wideo.")
+                enabled = message.get("enabled")
+                if action == "blockly-ear-lights" and type(enabled) is not bool:
+                    raise ValueError("Wybierz, czy włączyć obie diody uszu.")
                 self.pending = self.new_operation(action)
-                self.pending["enabled"] = enabled
+                if archive is None:
+                    self.pending["enabled"] = enabled
+                self.pending_archive = archive
                 return self.pending.copy()
             if action == "brightness":
                 level = message.get("level")
@@ -319,6 +326,7 @@ class Pilot:
             self.set_operation(self.media_request, "cancelled", "Przerwano otwieranie lub zamknięto sesję.")
             self.media_request = None
         self.pending = operation
+        self.pending_archive = None
         if action == "close":
             self.closing_operation = operation
         return operation
@@ -400,6 +408,7 @@ class Pilot:
                 self.mode = self.posture = None
                 self.drive_state = "unknown"
                 self.pending = None
+                self.pending_archive = None
                 self.moving = False
                 self.media_request = None
                 self.media_stopping = None
@@ -493,7 +502,14 @@ class Pilot:
             if not media.stopped:
                 media.send_session(wrtc.ST_STOP)
 
-    def run_blockly(self, robot, command, receive):
+    def forget_blockly_media(self):
+        with self.lock:
+            self.media_stopping = None
+            if self.media:
+                self.media.stopped = True
+        self.close_media("Poprzedni podgląd wygaszono po przełączeniu trybu robota.")
+
+    def run_blockly(self, robot, command, receive, archive=None):
         def cancelled():
             with self.lock:
                 return self.pending is not None or time.monotonic() - self.last_seen > PANEL_TIMEOUT
@@ -507,9 +523,26 @@ class Pilot:
             receive(frame)
             return frame.command == protocol.COMM_CURRENT_MODE and len(frame.body) >= 4
 
+        def left_pilot(frame):
+            receive(frame)
+            return (frame.command == protocol.CONTROL_DRIVE_MODEL
+                    and frame.body.startswith(protocol.int32(2)))
+
         try:
             try:
-                run_ear_lights(robot, command["enabled"], receive=receive, cancelled=cancelled, progress=progress)
+                if archive is None:
+                    run_ear_lights(robot, command["enabled"], receive=receive, cancelled=cancelled, progress=progress)
+                else:
+                    if cancelled():
+                        raise ProgramCancelled("Przerwano przed wyjściem z trybu pilota.")
+                    progress("sent", "Zlecono chwilowe wyjście z trybu pilota.")
+                    robot.send(protocol.CONTROL_DRIVE_MODEL, protocol.ints32(2, 0))
+                    reply = robot.receive_until(left_pilot, 1.5)
+                    if reply is None or reply.body not in (protocol.int32(2), protocol.ints32(2, 0)):
+                        raise ValueError("Loona nie potwierdziła wyjścia z trybu pilota.")
+                    self.forget_blockly_media()
+                    run_program(robot, archive, receive=receive, cancelled=cancelled, progress=progress,
+                                execution_timeout=DISPLAY_TIMEOUT)
                 outcome = "completed", "Loona zgłosiła zakończenie programu Blockly."
             except ProgramCancelled as error:
                 outcome = "cancelled", str(error)
@@ -519,10 +552,19 @@ class Pilot:
             with self.lock:
                 closing = self.closing_operation is not None or time.monotonic() - self.last_seen > PANEL_TIMEOUT
             if not closing:
+                if archive is not None:
+                    robot.mode = None
                 robot.send(protocol.COMM_CURRENT_MODE)
                 robot.receive_until(mode_reply, 0.6)
                 if robot.mode != PILOT_MODE:
-                    robot.confirm_pilot()
+                    if archive is not None:
+                        self.forget_blockly_media()
+                    try:
+                        robot.confirm_pilot()
+                    except (OSError, ValueError) as error:
+                        raise ValueError(f"Nie udało się przywrócić pilota po Blockly. {error}") from error
+                with self.lock:
+                    self.mode = PILOT_MODE
             progress(*outcome)
         finally:
             with self.lock:
@@ -593,6 +635,7 @@ class Pilot:
                         self.set_operation(brightness_change, "failed", "Loona nie potwierdziła ustawienia jasności.")
                         brightness_change = None
                     command, self.pending = self.pending, None
+                    archive, self.pending_archive = self.pending_archive, None
                     action = command["action"] if command else None
                     expired = now - self.last_seen > PANEL_TIMEOUT
                     self.session_expiring = expired
@@ -647,13 +690,14 @@ class Pilot:
                             if start_move:
                                 self.moving = False
                             continue
-                if action == "blockly-ear-lights":
+                if action in BLOCKLY_ACTIONS:
                     with self.lock:
                         if self.pending is not None or standing is not None or self.media_request is not None:
                             self.set_operation(command, "cancelled", "Inne polecenie zmieniło stan sesji.")
                             continue
                         self.blockly_running = True
-                    self.run_blockly(robot, command, receive)
+                    self.run_blockly(robot, command, receive, archive)
+                    archive = None
                     continue
                 if action == "read-state" or (not deadline and not start_move and now >= next_readings):
                     if action == "read-state":

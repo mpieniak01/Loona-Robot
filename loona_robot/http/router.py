@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from loona_robot.blockly import DISPLAY_TYPES, MAX_DISPLAY_BYTES, InvalidDisplayMedia
 from loona_robot.controller import BRIGHTNESS_MAX, BRIGHTNESS_MIN, HEAD_ACTIONS, POSE_AXES, PRESET_ACTIONS
 from loona_robot.setup import SetupError, verify_host
 from loona_robot.transport import PILOT_POSE
@@ -77,6 +78,12 @@ def validate_mutation_origin(request):
 def validate_api_post(request):
     content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
     length = request.headers.get("content-length")
+    if request.url.path.endswith("/blockly/display"):
+        if content_type not in DISPLAY_TYPES:
+            return problem(request, 415, "Wyślij plik JPG lub MP4.")
+        if length and length.isdecimal() and int(length) > MAX_DISPLAY_BYTES:
+            return problem(request, 413, "Plik przekracza 8 MiB.")
+        return None
     if content_type == "application/json" and length and length.isdecimal() and int(length) > 65536:
         return problem(request, 413, "Treść JSON przekracza 64 KiB.")
     if content_type not in ("application/json", "image/jpeg") and (
@@ -129,6 +136,8 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
     def submit(action, response, **parameters):
         try:
             operation = pilot.submit(action, parameters)
+        except InvalidDisplayMedia as error:
+            raise HTTPException(422, str(error)) from error
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
         response.headers["Location"] = f"{prefix}/operations/{operation['id']}"
@@ -192,6 +201,7 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
                          for axis, (fields, minimum, maximum, _) in POSE_AXES.items()},
                 "brightness": {"min": BRIGHTNESS_MIN, "max": BRIGHTNESS_MAX},
                 "shows": [101, 201, 301, 401],
+                "blockly_display": True,
                 "media": {"video": True, "listen": True, "talk": True}}
 
     @router.post("/status/refresh", **COMMAND, tags=["Stan"])
@@ -228,6 +238,23 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
     def blockly_ear_lights(body: BlocklyEarLights, response: Response):
         """Uruchom program Blockly ustawiający światła obu uszu."""
         return submit("blockly-ear-lights", response, enabled=body.enabled)
+
+    @router.post("/blockly/display", **COMMAND, tags=["Pilot"], openapi_extra={"requestBody": {
+        "required": True, "content": {
+            kind: {"schema": {"type": "string", "format": "binary"}} for kind in DISPLAY_TYPES
+        },
+    }})
+    async def blockly_display(request: Request, response: Response):
+        """Wyświetl własny JPEG lub krótki klip MP4 (do 8 MiB)."""
+        data = bytearray()
+        async for part in request.stream():
+            if len(data) + len(part) > MAX_DISPLAY_BYTES:
+                raise HTTPException(413, "Plik przekracza 8 MiB.")
+            data.extend(part)
+        if not data:
+            raise HTTPException(422, "Wybierz niepusty plik JPG lub MP4.")
+        content_type = request.headers["content-type"].split(";", 1)[0].lower()
+        return submit("blockly-display", response, content_type=content_type, data=bytes(data))
 
     @router.post("/pose", **COMMAND, tags=["Pilot"])
     def pose(body: Pose, response: Response):

@@ -30,6 +30,11 @@ const brightnessOutput = byId("brightness-control").querySelector("output");
 const poseInputs = [...poseControls.querySelectorAll("input")];
 const player = byId("media-player");
 const note = byId("note");
+const displayFile = byId("display-file");
+const displayForm = byId("display-form");
+const displayStatus = byId("display-status");
+const DISPLAY_MAX_BYTES = 8 * 1024 * 1024;
+const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const axes = [...document.querySelectorAll("[data-direction]")];
 const waiting = new Set();
 const phaseLabel = {
@@ -58,6 +63,7 @@ let nextHeartbeatAt = 0;
 let inspectedHost;
 let inspecting = false;
 let applyingSetup = false;
+let displayRun;
 
 function writeText(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -75,12 +81,12 @@ function timeText(value) {
   return value && Number.isFinite(date.getTime()) ? clock.format(date) : "—";
 }
 
-async function request(path, method = "GET", data, timeout = 4000) {
+async function request(path, method = "GET", data, timeout = 4000, contentType = "application/json") {
   const options = { method, cache: "no-store", signal: AbortSignal.timeout(timeout) };
   if (data !== undefined) {
-    options.headers = { "Content-Type": "application/json" };
+    options.headers = { "Content-Type": contentType };
     if (path.startsWith("/setup/")) options.headers["X-Loona-Setup"] = "1";
-    options.body = JSON.stringify(data);
+    options.body = contentType === "application/json" ? JSON.stringify(data) : data;
   }
   const response = await fetch(apiPrefix + path, options);
   if (response.status === 204) return null;
@@ -143,7 +149,7 @@ function renderMedia(pilotReady) {
     tr("Otwórz sesję pilota, aby uruchomić podgląd."));
   const toggle = byId("media-toggle");
   writeText(toggle, media ? tr("Zamknij podgląd") : tr("Uruchom podgląd"));
-  toggle.disabled = !pilotReady || waiting.has("media") || starting || (!media && !capabilities?.media?.video);
+  toggle.disabled = !pilotReady || !!displayRun || waiting.has("media") || starting || (!media && !capabilities?.media?.video);
   byId("restart-media").hidden = !stale;
   byId("restart-media").disabled = toggle.disabled;
 }
@@ -175,7 +181,7 @@ function render() {
   const idle = connected && phase === "idle";
   const actualPilot = active && state.mode === 1000;
   const busy = waiting.has("session") || waiting.has("command") || waiting.has("refresh") ||
-    waiting.has("stop") || state?.busy;
+    waiting.has("stop") || !!displayRun || state?.busy;
   const checked = ready.checked;
   const folded = state?.posture === 40000;
   const session = byId("session");
@@ -217,6 +223,15 @@ function render() {
   }
   byId("stand").hidden = !actualPilot || !folded;
   byId("stand").disabled = !actualPilot || !folded || !checked || !!busy;
+  displayForm.hidden = !capabilities?.blockly_display;
+  const cameraElsewhere = !!state?.media && ownedMediaId !== state.media.id && wantsMediaUntil <= Date.now();
+  displayFile.disabled = !actualPilot || !!busy || cameraElsewhere;
+  byId("display-send").disabled = displayFile.disabled || !displayFile.files.length;
+  if (actualPilot && cameraElsewhere && !busy) {
+    displayFeedback(tr("Zamknij podgląd w innym widoku przed wysłaniem pliku."), "hint");
+  } else if (displayStatus.dataset.level === "hint") {
+    displayFeedback("");
+  }
   byId("show-number").disabled = !idle || !capabilities?.shows?.length;
   byId("show-start").disabled = needsSetup || !idle || !!busy || !capabilities?.shows?.length;
   writeText(byId("show-help"), active ? tr("Zamknij sesję pilota przed pokazem.") : tr("Po kliknięciu panel połączy się z Looną i poczeka na potwierdzenie trybu pokazu."));
@@ -336,6 +351,93 @@ function toggleMedia() {
   return execute("media", () => state.media ? closeMedia(state.media.id) : openMedia());
 }
 
+function displayFeedback(message, level = "info") {
+  writeText(displayStatus, message);
+  displayStatus.dataset.level = level;
+}
+
+async function observeDisplay(run, operation) {
+  const deadline = Date.now() + 60000;
+  while (run === displayRun && ["queued", "sent", "confirmed"].includes(operation?.state) &&
+      Date.now() < deadline) {
+    if (operation.state === "confirmed") displayFeedback(tr("Loona wyświetla plik…"));
+    await delay(450);
+    if (run !== displayRun) return;
+    operation = await request("/operations/" + encodeURIComponent(operation.id));
+  }
+  return operation;
+}
+
+async function restoreDisplayCamera(run, result, failed) {
+  await loadStatus();
+  if (run !== displayRun) return;
+  if (!connected || state.phase !== "active" || state.mode !== 1000) {
+    displayFeedback([result, tr("Nie udało się przywrócić pilota.")].join(" "), "error");
+    return;
+  }
+  if (!run.mediaId || state.media) {
+    displayFeedback(result, failed ? "error" : "info");
+    return;
+  }
+
+  displayFeedback([result, tr("Przywracanie podglądu…")].join(" "), failed ? "error" : "info");
+  try {
+    await openMedia();
+    const deadline = Date.now() + 18000;
+    while (run === displayRun && Date.now() < deadline) {
+      await loadStatus();
+      if (run !== displayRun) return;
+      if (!connected || state.phase !== "active") break;
+      const media = state.media;
+      if (media && media.id === ownedMediaId && media.id !== run.mediaId &&
+          media.phase === "connected" && Number.isFinite(media.frame_age_seconds) &&
+          media.frame_age_seconds < 2.5) {
+        displayFeedback([result, tr("Podgląd został przywrócony.")].join(" "), failed ? "error" : "info");
+        return;
+      }
+      await delay(350);
+    }
+  } catch {
+    // Report restoration separately from playback.
+  }
+  if (run === displayRun) {
+    displayFeedback([result, tr("Nie udało się przywrócić obrazu z kamery.")].join(" "), "error");
+  }
+}
+
+async function showDisplayFile() {
+  const file = displayFile.files[0];
+  const type = /\.jpe?g$/i.test(file.name) ? "image/jpeg" : /\.mp4$/i.test(file.name) ? "video/mp4" : null;
+  if (!type || !file.size) return displayFeedback(tr("Wybierz plik JPG lub MP4."), "error");
+  if (file.size > DISPLAY_MAX_BYTES) return displayFeedback(tr("Plik przekracza 8 MiB."), "error");
+
+  const run = {mediaId: ownedMediaId};
+  displayRun = run;
+  displayFeedback(tr("Wysyłanie pliku…"));
+  render();
+  try {
+    let result;
+    let failed = false;
+    try {
+      const accepted = await request("/blockly/display", "POST", file, 10000, type);
+      const operation = await observeDisplay(run, accepted);
+      failed = operation?.state !== "completed";
+      const detail = ["failed", "cancelled"].includes(operation?.state) && robotText(operation.detail);
+      result = failed ? detail || tr("Nie udało się potwierdzić wyświetlenia.") :
+        tr("Loona zakończyła wyświetlanie.");
+    } catch (error) {
+      failed = true;
+      result = error.status ? error.message : tr("Nie udało się potwierdzić wyświetlenia.");
+    }
+    if (run === displayRun) await restoreDisplayCamera(run, result, failed);
+  } finally {
+    if (run === displayRun) {
+      displayRun = undefined;
+      render();
+    }
+  }
+}
+
 function restartMedia() {
   return execute("media", async () => {
     const closing = state.media.id;
@@ -371,6 +473,11 @@ async function openSession(path, data) {
 
 byId("session").onclick = () => execute("session", async () => {
   if (state.phase === "idle") return openSession("/pilot");
+  if (displayRun) {
+    displayRun = undefined;
+    wantsMediaUntil = 0;
+    displayFeedback("");
+  }
   const operation = await request("/pilot", "DELETE");
   ownedSessionId = undefined;
   return operation;
@@ -411,6 +518,14 @@ document.addEventListener("keydown", escape);
 player.addEventListener("load", () => player.contentDocument?.addEventListener("keydown", escape));
 byId("media-toggle").onclick = toggleMedia;
 byId("restart-media").onclick = restartMedia;
+displayFile.onchange = () => {
+  displayFeedback("");
+  render();
+};
+displayForm.onsubmit = event => {
+  event.preventDefault();
+  if (!byId("display-send").disabled) void showDisplayFile();
+};
 byId("dance-form").onsubmit = event => {
   event.preventDefault();
   if (byId("show-start").disabled) return;
