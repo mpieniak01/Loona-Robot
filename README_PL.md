@@ -18,7 +18,13 @@ Loona-Robot to niezależny, nieoficjalny projekt dla robota KEYi Loona. Lokalne 
 
 Sprawdzone z firmware Loony `1.5.22`. [Licencja MIT](LICENSE)
 
-Dziękujemy EldoonNemar za notatki o protokole, które pomogły nam we własnej analizie i implementacji. [project_loona](https://github.com/EldoonNemar/project_loona)
+## Panel, logowanie i zależności
+
+Formularz **Konto Hello Loona** z polami regionu, e-maila i hasła pochodzi z pierwotnego panelu Loona-Robot. Lokalne API przekazuje te dane do [klienta KEYi w tym repozytorium](loona_keyi.py), który loguje się bezpośrednio do regionalnej usługi KEYi i tworzy profil zawierający `user_id`, `host` i `guide`. Jeśli wybierzesz zapisany profil, panel użyje go do autoryzacji na robocie bez ponownego logowania do KEYi.
+
+Loona-Robot działa bez instalowania `project_loona`. To repozytorium zawiera implementację logowania, komunikacji przez LAN i sygnalizacji WebRTC. Jako źródło wiedzy o protokole wykorzystaliśmy notatki EldoonNemar. [project_loona](https://github.com/EldoonNemar/project_loona)
+
+Połączenie z robotem i logowanie do KEYi wymagają lokalnie skonfigurowanych plików TLS. Możesz użyć zapisanego profilu konta i zgodnych plików TLS z poprzedniej instalacji. Zobacz [Gdzie Windows przechowuje pliki](#gdzie-windows-przechowuje-pliki).
 
 ## 1. Pobierz kod
 

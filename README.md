@@ -18,7 +18,13 @@ Loona-Robot is an independent, unofficial project for the KEYi Loona robot. Its 
 
 Tested with Loona firmware `1.5.22`. [MIT license](LICENSE)
 
-Thanks to EldoonNemar for the protocol notes that informed our own research and implementation. [project_loona](https://github.com/EldoonNemar/project_loona)
+## Panel, sign-in, and dependencies
+
+The **Hello Loona account** form, including the region, email, and password fields, comes from Loona-Robot's original web panel. The local API passes those details to this repository's [KEYi client](loona_keyi.py), which signs in directly to the regional KEYi service and creates a profile containing `user_id`, `host`, and `guide`. If you select a saved profile, the panel uses it to authorize with the robot without signing in to KEYi again.
+
+Loona-Robot runs without installing `project_loona`. This repository implements account sign-in, LAN communication, and WebRTC signaling. We credit EldoonNemar's protocol notes as a reference. [project_loona](https://github.com/EldoonNemar/project_loona)
+
+Both the robot connection and KEYi sign-in require locally configured TLS files. An existing account profile and compatible TLS files from a previous installation can be reused. See [Windows file locations](#windows-file-locations).
 
 ## 1. Get the code
 
