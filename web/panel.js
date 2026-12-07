@@ -17,10 +17,27 @@ theme.addEventListener("change", () => {
   if (choice === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = choice;
   try { localStorage.setItem("loona.theme", choice); } catch {}
+  applyPlayerTheme();
 });
 
 const ready = byId("operator-ready");
 const player = byId("media-player");
+const previewSize = new ResizeObserver(([entry]) => {
+  player.style.height = `${Math.ceil(entry.contentRect.height)}px`;
+});
+
+function applyPlayerTheme() {
+  const root = player.contentDocument?.documentElement;
+  if (root) root.dataset.theme = theme.value;
+}
+
+player.addEventListener("load", () => {
+  previewSize.disconnect();
+  const content = player.contentDocument?.body;
+  if (!player.hasAttribute("src") || !content) return;
+  applyPlayerTheme();
+  previewSize.observe(content);
+});
 const note = byId("note");
 const axes = [...document.querySelectorAll("[data-direction]")];
 const waiting = new Set();
@@ -108,6 +125,8 @@ function renderMedia(pilotReady) {
   const own = !!media && media.id === ownedMediaId;
   const shown = own ? media.id : undefined;
   if (shown !== mountedMediaId) {
+    previewSize.disconnect();
+    player.style.removeProperty("height");
     if (shown) player.src = "/media/?peer=" + encodeURIComponent(shown) + "&api=v1&lang=" + loonaLanguage;
     else player.removeAttribute("src");
     mountedMediaId = shown;
@@ -122,7 +141,10 @@ function renderMedia(pilotReady) {
     accepted: tr("Łączenie obrazu i dźwięku"),
     connected: Number.isFinite(media?.frame_age_seconds) ? tr("Połączone") : tr("Oczekiwanie na obraz"),
   };
-  writeText(byId("media-state"), stale ? tr("Obraz utracony") :
+  const mediaState = byId("media-state");
+  mediaState.dataset.state = stale ? "stale" :
+    own && media.phase === "connected" && Number.isFinite(media.frame_age_seconds) ? "live" : "off";
+  writeText(mediaState, stale ? tr("Obraz utracony") :
     own ? mediaLabel[media.phase] ?? tr("Łączenie") :
     media ? tr("Aktywne w innym widoku") : starting ? tr("Otwieranie podglądu") : tr("Wyłączone"));
   writeText(byId("camera-placeholder"), media ? tr("Podgląd działa w innym widoku.") :
