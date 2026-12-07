@@ -18,7 +18,13 @@ Loona-Robot to niezależny, nieoficjalny projekt dla robota KEYi Loona. Lokalne 
 
 Sprawdzone z firmware Loony `1.5.22`. [Licencja MIT](LICENSE)
 
-Dziękujemy EldoonNemar za notatki o protokole, które pomogły nam we własnej analizie i implementacji. [project_loona](https://github.com/EldoonNemar/project_loona)
+## Panel, logowanie i zależności
+
+Formularz **Konto Hello Loona** z polami regionu, e-maila i hasła pochodzi z pierwotnego panelu Loona-Robot. Lokalne API przekazuje te dane do [klienta KEYi w tym repozytorium](loona_keyi.py), który loguje się bezpośrednio do regionalnej usługi KEYi i tworzy profil zawierający `user_id`, `host` i `guide`. Jeśli wybierzesz zapisany profil, panel użyje go do autoryzacji na robocie bez ponownego logowania do KEYi.
+
+Loona-Robot działa bez instalowania `project_loona`. To repozytorium zawiera implementację logowania, komunikacji przez LAN i sygnalizacji WebRTC. Jako źródło wiedzy o protokole wykorzystaliśmy notatki EldoonNemar. [project_loona](https://github.com/EldoonNemar/project_loona)
+
+Połączenie z robotem i logowanie do KEYi wymagają lokalnie skonfigurowanych plików TLS. Możesz użyć zapisanego profilu konta i zgodnych plików TLS z poprzedniej instalacji. Zobacz [Gdzie Windows przechowuje pliki](#gdzie-windows-przechowuje-pliki).
 
 ## 1. Pobierz kod
 
@@ -44,18 +50,12 @@ Internet jest potrzebny do pobrania pakietów. Node.js służy wyłącznie do sp
 
 ## 3. Skonfiguruj Loonę
 
-1. Powiąż robota ze swoim kontem w Hello Loona. Podłącz robota i komputer do tej samej sieci. Prywatny adres IP robota znajdziesz na liście urządzeń routera.
-2. Skopiuj przykład i uzupełnij lokalną konfigurację.
+1. Powiąż robota ze swoim kontem w Hello Loona. Podłącz robota i komputer do tej samej sieci. Adres robota znajdziesz na liście urządzeń routera.
+2. Przygotuj lokalne pliki TLS: zaufany CA, certyfikat klienta akceptowany przez Loonę i pasujący klucz prywatny. Domyślne ścieżki podano w tabeli poniżej. Jeśli używasz innych plików, wpisz ich ścieżki w sekcji `[tls]` pliku `loona.local.toml`. [Przykładowa konfiguracja](loona.example.toml)
+3. Uruchom panel i otwórz **Konfigurację Loony**. Wpisz adres, wybierz **Sprawdź urządzenie** i potwierdź wyświetlony odcisk.
+4. Wybierz zapisane konto albo podaj region, e-mail i hasło do Hello Loona. Jeżeli chcesz zapamiętać ustawienia, zaznacz odpowiednią opcję przed wybraniem **Sprawdź konto i połącz**. Panel weryfikuje profil na robocie przed zapisaniem adresu, odcisku i profilu do TOML.
 
-   ```powershell
-   Copy-Item loona.example.toml loona.local.toml
-   ```
-
-3. Wpisz adres w `host` i zweryfikowany odcisk SHA-256 **certyfikatu serwera robota** w `certificate_sha256`.
-4. W sekcji `[tls]` podaj ścieżki do zaufanego CA (`ca`), certyfikatu klienta akceptowanego przez robota (`client_cert`) i pasującego klucza prywatnego (`client_key`). Przechowuj je poza repozytorium. Przykład używa katalogu `%LOCALAPPDATA%/LoonaRobot/tls`.
-5. Użyj zapisanego profilu konta powiązanego z robotem. Domyślna ścieżka to `%LOCALAPPDATA%/LoonaRobot/account.json`. Inny plik wskaż w polu `profile` na głównym poziomie TOML. Możesz też podać posiadane wartości `user_id`, `host` i `guide` w sekcji `[account]`.
-
-Repozytorium zawiera przykładową konfigurację. Pliki TLS, zweryfikowany odcisk i istniejący profil konta zapewniasz lokalnie. Parowanie wykonujesz w Hello Loona. Panel i terminal korzystają z zapisanego profilu i nie mają formularza logowania KEYi. Zewnętrzna biblioteka nie jest wymagana. [Przykładowa konfiguracja](loona.example.toml)
+Konfigurację można też przejść w terminalu za pomocą `.\start.ps1 -Setup`. Przed użyciem poniższych poleceń uruchom `.\start.ps1 -InstallOnly`. Polecenie `.\.venv\Scripts\python.exe -m loona_api login` loguje do KEYi i zapisuje osobny profil konta, a `.\.venv\Scripts\python.exe -m loona_api fingerprint --host ADRES` odczytuje odcisk robota. Logowanie nowego konta wymaga dostępu do usługi KEYi. Hasło jest używane do żądania logowania i nie jest zapisywane lokalnie.
 
 ### Gdzie Windows przechowuje pliki
 
@@ -63,11 +63,11 @@ Repozytorium zawiera przykładową konfigurację. Pliki TLS, zweryfikowany odcis
 | --- | --- |
 | `loona.local.toml` obok `start.ps1` | Adres i odcisk robota oraz ścieżki do poniższych plików. |
 | `%LOCALAPPDATA%\LoonaRobot\account.json` | Autoryzacja konta po zestawieniu TLS. Zawiera `user_id`, `host` i `guide`. |
-| `%LOCALAPPDATA%\LoonaRobot\tls\ca.pem` | CA używane do weryfikacji certyfikatu robota. |
+| `%LOCALAPPDATA%\LoonaRobot\tls\ca.pem` | CA używane przy połączeniu TLS z robotem i KEYi. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.pem` | Certyfikat klienta przedstawiany robotowi. |
 | `%LOCALAPPDATA%\LoonaRobot\tls\client.key` | Pasujący klucz prywatny. Przechowuj go lokalnie i ogranicz dostęp do swojego konta Windows. |
 
-Wpisz `%LOCALAPPDATA%\LoonaRobot` w pasku adresu Eksploratora plików. Nazwy plików TLS pochodzą z przykładu. Aplikacja ładuje ścieżki wskazane w Twojej sekcji `[tls]`. Przy aktualizacji zachowaj działający profil. Sparowanie robota w Hello Loona nie tworzy profilu na Windowsie. Nowa instalacja potrzebuje posiadanych danych profilu i akceptowanego poświadczenia klienta, aby się połączyć.
+Wpisz `%LOCALAPPDATA%\LoonaRobot` w pasku adresu Eksploratora plików. Domyślną ścieżkę profilu JSON możesz zmienić ustawieniem `profile` w TOML. Zapisana w TOML sekcja `[account]` ma pierwszeństwo przed plikiem JSON.
 
 ## 4. Uruchom panel
 

@@ -8,14 +8,13 @@ import json
 import os
 from pathlib import Path
 import re
-import socket
 import ssl
 import struct
 import time
 import tomllib
 
 import loona_protocol as protocol
-from loona_setup import load_profile, valid_profile
+from loona_setup import connect_device, device_addresses, load_profile, valid_profile
 
 
 PORT = 9676
@@ -117,15 +116,19 @@ class ReadSession:
 
 
 def prepare_tls(host, fingerprint, *, ca, client_cert, client_key):
+    pin = fingerprint.replace(":", "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", pin):
+        raise StatusError("Set the verified SHA-256 fingerprint of your Loona.")
+    return pin, device_tls_context(host, ca=ca, client_cert=client_cert, client_key=client_key)
+
+
+def device_tls_context(host, *, ca, client_cert, client_key):
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
         raise StatusError("Use the private IP address of your Loona.") from None
     if ip.is_global or ip.is_unspecified or ip.is_multicast:
         raise StatusError("Use the private IP address of your Loona.")
-    pin = fingerprint.replace(":", "").lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", pin):
-        raise StatusError("Set the verified SHA-256 fingerprint of your Loona.")
     try:
         context = ssl.create_default_context(cafile=str(ca))
     except FileNotFoundError:
@@ -143,20 +146,20 @@ def prepare_tls(host, fingerprint, *, ca, client_cert, client_key):
                    if not Path(path).is_file()]
         fields = ", ".join(missing) or "client_cert and client_key"
         raise StatusError(f"TLS client file missing. Check [tls] fields: {fields}.") from None
-    return pin, context
+    return context
 
 
 def prepare_connection(host, fingerprint, profile, *, ca, client_cert, client_key):
     if not valid_profile(profile):
         raise StatusError("Set a saved profile for the account paired with your Loona.")
-    return prepare_tls(host, fingerprint, ca=ca, client_cert=client_cert, client_key=client_key)
+    return prepare_tls(device_addresses(host)[0], fingerprint, ca=ca, client_cert=client_cert, client_key=client_key)
 
 
 def read_status(host, fingerprint, profile, *, ca, client_cert, client_key):
     """Query a local device using an authorized, explicitly supplied TLS identity."""
     pin, context = prepare_connection(host, fingerprint, profile, ca=ca,
                                       client_cert=client_cert, client_key=client_key)
-    with socket.create_connection((host, PORT), timeout=CONNECT_TIMEOUT) as connection:
+    with connect_device(host, PORT, timeout=CONNECT_TIMEOUT) as connection:
         with context.wrap_socket(connection, server_hostname=host) as stream:
             device_cert = stream.getpeercert(binary_form=True)
             if not device_cert or hashlib.sha256(device_cert).hexdigest() != pin:
@@ -167,6 +170,10 @@ def read_status(host, fingerprint, profile, *, ca, client_cert, client_key):
 def configured_profile(config_file, config):
     if "account" in config:
         return config["account"]
+    return load_profile(configured_profile_path(config_file, config))
+
+
+def configured_profile_path(config_file, config):
     if "profile" in config:
         value = config["profile"]
         if not isinstance(value, str) or not value.strip():
@@ -175,12 +182,17 @@ def configured_profile(config_file, config):
     else:
         data = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
         path = data / "LoonaRobot" / "account.json"
-    return load_profile(path)
+    return path
 
 
 def configured_tls(config_file, config):
     fields = ("ca", "client_cert", "client_key")
-    values = config.get("tls")
+    default_directory = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "LoonaRobot" / "tls"
+    values = config.get("tls", {
+        "ca": str(default_directory / "ca.pem"),
+        "client_cert": str(default_directory / "client.pem"),
+        "client_key": str(default_directory / "client.key"),
+    })
     if not isinstance(values, dict) or set(values) != set(fields):
         raise StatusError("Set ca, client_cert and client_key in the [tls] section.")
     if any(not isinstance(value, str) or not value.strip() for value in values.values()):

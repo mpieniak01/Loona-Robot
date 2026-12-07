@@ -6,13 +6,13 @@ from datetime import datetime
 import json
 from pathlib import Path
 from queue import Empty, Queue
-import socket
 import threading
 import time
 from uuid import uuid4
 
 from loona_native_lan import (MOVEMENTS, PILOT_MODE, PILOT_POSE, PILOT_SPEED, PROFILE, PULSE_SECONDS,
                               Reader, authenticate, protocol)
+from loona_setup import connect_device
 from loona_webrtc import CameraSession, Video, wrtc
 
 
@@ -262,8 +262,8 @@ class Pilot:
                 profile_path.read_text(encoding="utf-8"))
             robot = (self.reader_factory or Reader)(self.host, auto_auth=False)
             context = robot._ssl_context()
-            with socket.create_connection((self.host, robot.port), timeout=4) as raw:
-                with context.wrap_socket(raw, server_hostname=self.host) as tls:
+            with connect_device(robot.host, robot.port, timeout=4) as raw:
+                with context.wrap_socket(raw, server_hostname=robot.host) as tls:
                     robot.open_reader(tls)
                     authenticate(robot, profile)
                     with self.lock:

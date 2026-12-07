@@ -91,6 +91,15 @@ button, select { touch-action: manipulation; }
 .view-settings { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
 #theme { min-height: 36px; padding: 5px 8px; }
 #language { min-height: 36px; padding: 5px 8px; }
+.setup-card { margin-bottom: 16px; }
+.setup-card summary { cursor: pointer; padding: 14px 17px; font-weight: 650; }
+#setup-form, .setup-credentials { display: grid; justify-items: start; gap: 8px; }
+#setup-form input:not([type=checkbox]) {
+  font: inherit; max-width: 100%; padding: 8px; border: 1px solid var(--border);
+  border-radius: 8px; color: var(--text); background: var(--surface);
+}
+.setup-check { display: inline-flex; gap: 7px; align-items: baseline; }
+#setup-fingerprint { overflow-wrap: anywhere; max-width: 100%; }
 .docs-link {
   max-width: 14rem;
   padding-block: 9px;
@@ -152,39 +161,23 @@ h2 { font-size: 1.06rem; line-height: 1.25; letter-spacing: -.02em; }
 .card-header { min-height: 61px; padding: 14px 17px; }
 .card-body { padding: 0 17px 17px; }
 .camera-card .card-header { min-height: 68px; }
+.camera-card .card-header .secondary { display: block; margin-top: 3px; }
 .camera-buttons { justify-content: flex-end; }
-#media-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 5px;
-}
-#media-state::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-#media-state[data-state="live"] { color: var(--accent); }
-#media-state[data-state="stale"] { color: light-dark(#8a541d, #f3bb76); }
 .camera-stage {
-  margin: 0 14px 14px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: light-dark(#f3f7f5, #131c1b);
+  position: relative;
+  display: flex;
+  min-height: 275px;
+  background: #19262a;
+  color: #e4eeea;
 }
 .camera-empty {
+  flex: 1;
   display: grid;
-  min-height: clamp(210px, 30vw, 275px);
   place-content: center;
   justify-items: center;
   gap: 14px;
   padding: 24px;
-  background: radial-gradient(ellipse at 50% 35%, var(--soft), transparent 80%);
-  color: var(--secondary);
+  background: radial-gradient(ellipse at 50% 30%, #293b37, #19262a 80%);
   font-size: .875rem;
   text-align: center;
 }
@@ -192,7 +185,7 @@ h2 { font-size: 1.06rem; line-height: 1.25; letter-spacing: -.02em; }
   position: relative;
   width: 36px;
   height: 25px;
-  border: 2px solid currentColor;
+  border: 2px solid #a2b9ae;
   border-radius: 6px;
 }
 .camera-icon::before {
@@ -202,7 +195,7 @@ h2 { font-size: 1.06rem; line-height: 1.25; letter-spacing: -.02em; }
   width: 12px;
   height: 12px;
   content: "";
-  border: 2px solid currentColor;
+  border: 2px solid #a2b9ae;
   border-radius: 50%;
 }
 #media-player {
@@ -211,7 +204,6 @@ h2 { font-size: 1.06rem; line-height: 1.25; letter-spacing: -.02em; }
   height: clamp(330px, 42vw, 530px);
   border: 0;
 }
-.controls-card { align-self: start; }
 
 .drive-pad {
   display: grid;
@@ -313,5 +305,5 @@ h2 { font-size: 1.06rem; line-height: 1.25; letter-spacing: -.02em; }
   .card-header { padding-inline: 12px; }
   .card-body, .journal-body { padding-inline: 12px; }
   .metrics { margin-inline: 12px; }
-  .camera-stage { margin: 0 10px 10px; }
+  .camera-stage { min-height: 208px; }
 }

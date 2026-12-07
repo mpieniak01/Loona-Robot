@@ -49,6 +49,36 @@
     </div>
     <p class="feedback" id="feedback" role="status" hidden></p>
 
+    <details class="card setup-card" id="setup-card" hidden>
+      <summary>Konfiguracja Loony</summary>
+      <form id="setup-form" class="card-body">
+        <label for="setup-host">Adres Loony</label>
+        <div class="button-row">
+          <input id="setup-host" autocomplete="off" maxlength="253" required>
+          <button type="button" class="button" id="inspect-device">Sprawdź urządzenie</button>
+        </div>
+        <code id="setup-fingerprint" hidden></code>
+        <label class="setup-check"><input id="trust-device" type="checkbox" required> Potwierdzam, że to moja Loona</label>
+        <label for="setup-account">Konto Hello Loona</label>
+        <select id="setup-account">
+          <option value="saved">Użyj istniejącego profilu</option>
+          <option value="new">Zaloguj się do konta</option>
+        </select>
+        <div class="setup-credentials" id="setup-credentials" hidden>
+          <label for="setup-region">Region konta</label>
+          <select id="setup-region"><option>EU</option><option>US</option><option>JP</option><option>CN</option></select>
+          <label for="setup-email">E-mail</label>
+          <input type="email" id="setup-email" autocomplete="off" maxlength="254">
+          <label for="setup-password">Hasło</label>
+          <input type="password" id="setup-password" autocomplete="off" maxlength="512">
+        </div>
+        <label class="setup-check"><input id="remember-setup" type="checkbox"> Zapisz profil, adres i odcisk na tym komputerze</label>
+        <p class="secondary">Bez zapisu konfiguracja działa do zamknięcia usługi. Hasło jest używane jednorazowo do logowania w KEYi.</p>
+        <button type="submit" class="button accent" id="apply-setup" disabled>Sprawdź konto i połącz</button>
+        <p id="setup-result" role="status"></p>
+      </form>
+    </details>
+
     <div class="dashboard">
       <section class="card camera-card" aria-labelledby="camera-heading">
         <div class="card-header">
