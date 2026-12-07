@@ -1,6 +1,6 @@
 # Loona-Robot
 
-**Połączenie z Looną:** Tryb sprawdzony na fizycznym robocie korzysta z `project_loona`. Opcjonalny tryb natywny do odczytu, sterowania, kamery i dwukierunkowego audio używa naszego kodu i przeszedł testy na symulatorach. Wymaga zapisanego profilu konta i certyfikatu klienta akceptowanego przez robota. [Natywne połączenie LAN](#natywne-połączenie-lan)
+**Połączenie z Looną:** Tryb natywny do odczytu stanu, sterowania, kamery i dwukierunkowego audio używa naszego klienta LAN, kodeka ramek i własnej sygnalizacji WebRTC. Działa bez `project_loona` i przeszedł testy na symulatorach. Próba na fizycznej Loonie nadal wymaga certyfikatu klienta akceptowanego przez robota. Domyślny tryb zgodności korzysta z `project_loona` i został sprawdzony na sprzęcie. [Natywne połączenie LAN](#natywne-połączenie-lan)
 
 [![CI na Windows](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](requirements.txt)
@@ -18,7 +18,7 @@ Loona-Robot to niezależny, nieoficjalny projekt dla robota KEYi Loona. Lokalne 
 
 Sprawdzone z firmware Loony `1.5.22`. [Licencja MIT](LICENSE)
 
-Dziękujemy EldoonNemar za kod i notatki o protokole, do których sięgaliśmy podczas własnej inżynierii wstecznej. [project_loona](https://github.com/EldoonNemar/project_loona)
+Dziękujemy EldoonNemar za notatki o protokole, które pomogły nam we własnej analizie i implementacji. [project_loona](https://github.com/EldoonNemar/project_loona)
 
 ## 1. Pobierz kod
 

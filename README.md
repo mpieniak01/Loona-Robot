@@ -1,6 +1,6 @@
 # Loona-Robot
 
-**Connecting to Loona:** The hardware-tested setup uses `project_loona`. An opt-in native connection for status, steering, camera and two-way audio uses our own code and has been tested with simulators. It requires a local account profile and a client certificate accepted by the robot. [Native LAN connection](#native-lan-connection)
+**Connection options:** The native mode uses our own LAN client, frame codec and WebRTC signaling for status, steering, camera and two-way audio. It runs without `project_loona` and has passed simulator tests. Testing it on a physical Loona still requires a client certificate accepted by the robot. The default compatibility mode uses `project_loona` and has been tested on hardware. [Native LAN connection](#native-lan-connection)
 
 [![Windows CI](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](requirements.txt)
@@ -18,7 +18,7 @@ Loona-Robot is an independent, unofficial project for the KEYi Loona robot. Its 
 
 Tested with Loona firmware `1.5.22`. [MIT license](LICENSE)
 
-Thanks to EldoonNemar for sharing code and protocol notes that we used as a reference alongside our own reverse engineering. [project_loona](https://github.com/EldoonNemar/project_loona)
+Thanks to EldoonNemar for the protocol notes that informed our own research and implementation. [project_loona](https://github.com/EldoonNemar/project_loona)
 
 ## 1. Get the code
 
