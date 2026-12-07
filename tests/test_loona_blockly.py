@@ -1,14 +1,16 @@
 """End-to-end Blockly exchange against a simulated Loona, with an actual HTTP download."""
 
 from collections import deque
+from hashlib import md5
 from io import BytesIO
 import json
 import unittest
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 from loona_robot import protocol
-from loona_robot.blockly import ProgramCancelled, run_ear_lights
+from loona_robot.blockly import ProgramCancelled, run_ear_lights, serve_archive
 from loona_robot.controller import PILOT_MODE, Pilot
 
 
@@ -88,9 +90,29 @@ class BlocklyTest(unittest.TestCase):
         self.assertEqual(robot.head_body, b"")
         self.assertEqual(robot.archive_headers.get_content_type(), "application/zip")
         self.assertEqual(int(robot.archive_headers["Content-Length"]), len(robot.download))
+        self.assertEqual(robot.archive_headers["ETag"], md5(robot.download, usedforsecurity=False).hexdigest())
+        self.assertEqual(robot.archive_headers["Content-Disposition"], "attachment;filename=" + robot.url.split("=")[-1])
+        self.assertEqual(robot.archive_headers["Accept-Ranges"], "bytes")
         with ZipFile(BytesIO(robot.download)) as archive:
             self.assertEqual(archive.namelist(), ["graphical.py"])
             self.assertIn(b"module_obj.execute_ear_status(0,0)", archive.read("graphical.py"))
+
+    def test_range_download_matches_hello_loona(self):
+        data = b"0123456789"
+        with serve_archive("127.0.0.1", "127.0.0.1", "led.zip", data) as url:
+            for header, expected, content_range in (
+                ("bytes=2-5", b"234", "bytes 2-5/10"),
+                ("bytes=2-", b"23456789", "bytes 2-10/10"),
+                ("bytes=-3", data, "bytes 0-10/10"),
+            ):
+                with self.subTest(header=header), urlopen(Request(url, headers={"Range": header}), timeout=2) as res:
+                    self.assertEqual(res.status, 206)
+                    self.assertEqual(res.headers["Content-Range"], content_range)
+                    self.assertEqual(int(res.headers["Content-Length"]), len(expected))
+                    self.assertEqual(res.read(), expected)
+            with self.assertRaises(HTTPError) as error:
+                urlopen(Request(url, headers={"Range": "bytes=10-"}), timeout=2)
+            self.assertEqual(error.exception.code, 416)
 
     def test_robot_rejection_omits_download_and_exit(self):
         robot = BlocklyRobot(reject=True)

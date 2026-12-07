@@ -2,10 +2,11 @@
 
 from collections import deque
 from contextlib import contextmanager, suppress
-from hashlib import sha1
+from hashlib import md5, sha1
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
+import re
 import socket
 from threading import Thread
 import time
@@ -41,28 +42,55 @@ def ear_lights_archive(enabled):
 @contextmanager
 def serve_archive(local_ip, robot_ip, name, data):
     path = "/down/downloadFile?fileName=" + name
+    size = len(data)
+    etag = md5(data, usedforsecurity=False).hexdigest()
 
     class ArchiveRequest(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def setup(self):
             self.request.settimeout(2)
             super().setup()
 
-        def send_archive_headers(self):
+        def send_archive(self, *, include_body):
             if self.path != path:
                 self.send_error(404)
-                return False
-            self.send_response(200)
+                return
+
+            start, end = 0, size
+            range_header = self.headers.get("Range", "")
+            partial = range_header.startswith("bytes=")
+            if partial:
+                match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", range_header)
+                if match is None or not any(match.groups()):
+                    self.send_error(416)
+                    return
+                first, last = match.groups()
+                # Hello Loona uses an exclusive end and serves the whole ZIP for suffix requests.
+                if first:
+                    start = int(first)
+                    end = int(last) if last else size
+                if start >= size or not start <= end <= size:
+                    self.send_error(416)
+                    return
+
+            self.send_response(206 if partial else 200)
+            self.send_header("ETag", etag)
+            self.send_header("Content-Disposition", "attachment;filename=" + name)
+            self.send_header("Accept-Ranges", "bytes")
+            if partial:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.send_header("Content-Type", "application/zip")
-            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Length", str(end - start))
             self.end_headers()
-            return True
+            if include_body:
+                self.wfile.write(data[start:end])
 
         def do_HEAD(self):
-            self.send_archive_headers()
+            self.send_archive(include_body=False)
 
         def do_GET(self):
-            if self.send_archive_headers():
-                self.wfile.write(data)
+            self.send_archive(include_body=True)
 
         def log_message(self, _format, *_args):
             pass
