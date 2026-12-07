@@ -565,10 +565,10 @@ class Pilot:
                         raise ValueError(f"Nie udało się przywrócić pilota po Blockly. {error}") from error
                 with self.lock:
                     self.mode = PILOT_MODE
-            progress(*outcome)
         finally:
             with self.lock:
                 self.blockly_running = False
+        progress(*outcome)
 
     def drive_session(self, robot):
         deadline = 0.0
