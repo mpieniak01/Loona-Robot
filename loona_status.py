@@ -8,14 +8,13 @@ import json
 import os
 from pathlib import Path
 import re
-import socket
 import ssl
 import struct
 import time
 import tomllib
 
 import loona_protocol as protocol
-from loona_setup import device_address, load_profile, valid_profile
+from loona_setup import connect_device, device_addresses, load_profile, valid_profile
 
 
 PORT = 9676
@@ -46,7 +45,7 @@ def load_config(path):
     host, pin = config.get("host"), config.get("certificate_sha256")
     if not isinstance(host, str) or not isinstance(pin, str):
         raise StatusError("Set host and certificate_sha256 in the local configuration.")
-    return device_address(host), pin, config
+    return host, pin, config
 
 
 class ReadSession:
@@ -153,14 +152,14 @@ def device_tls_context(host, *, ca, client_cert, client_key):
 def prepare_connection(host, fingerprint, profile, *, ca, client_cert, client_key):
     if not valid_profile(profile):
         raise StatusError("Set a saved profile for the account paired with your Loona.")
-    return prepare_tls(host, fingerprint, ca=ca, client_cert=client_cert, client_key=client_key)
+    return prepare_tls(device_addresses(host)[0], fingerprint, ca=ca, client_cert=client_cert, client_key=client_key)
 
 
 def read_status(host, fingerprint, profile, *, ca, client_cert, client_key):
     """Query a local device using an authorized, explicitly supplied TLS identity."""
     pin, context = prepare_connection(host, fingerprint, profile, ca=ca,
                                       client_cert=client_cert, client_key=client_key)
-    with socket.create_connection((host, PORT), timeout=CONNECT_TIMEOUT) as connection:
+    with connect_device(host, PORT, timeout=CONNECT_TIMEOUT) as connection:
         with context.wrap_socket(connection, server_hostname=host) as stream:
             device_cert = stream.getpeercert(binary_form=True)
             if not device_cert or hashlib.sha256(device_cert).hexdigest() != pin:

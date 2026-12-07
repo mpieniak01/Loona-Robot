@@ -61,22 +61,36 @@ def save_config(path, config, host, fingerprint, profile):
     write_local(path, "\n".join(lines) + "\n")
 
 
-def device_address(host):
-    """Use only local addresses, including when a hostname is supplied."""
+def device_addresses(host):
+    """Resolve a Loona hostname and retain only private addresses."""
+    addresses = []
     for family, _, _, _, address in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM):
         ip = ipaddress.ip_address(address[0])
         if ip.is_private and not ip.is_unspecified and not ip.is_multicast:
             if family == socket.AF_INET6 and address[3] and "%" not in address[0]:
-                return f"{address[0]}%{address[3]}"
-            return address[0]
-    raise SetupError("invalid_host", "Enter the private address of your own Loona.")
+                addresses.append(f"{address[0]}%{address[3]}")
+            else:
+                addresses.append(address[0])
+    if not addresses:
+        raise SetupError("invalid_host", "Enter the private address of your own Loona.")
+    return list(dict.fromkeys(addresses))
+
+
+def connect_device(host, port, *, timeout):
+    addresses = device_addresses(host)
+    for address in addresses[:-1]:
+        try:
+            return socket.create_connection((address, port), timeout=timeout)
+        except OSError:
+            continue
+    return socket.create_connection((addresses[-1], port), timeout=timeout)
 
 
 @contextmanager
 def open_device(host, context):
     from loona_status import CONNECT_TIMEOUT, PORT
 
-    with socket.create_connection((host, PORT), timeout=CONNECT_TIMEOUT) as raw:
+    with connect_device(host, PORT, timeout=CONNECT_TIMEOUT) as raw:
         with context.wrap_socket(raw, server_hostname=host) as stream:
             yield stream
 
@@ -85,9 +99,8 @@ def fingerprint_for(host, tls):
     from loona_status import StatusError, device_tls_context
 
     try:
-        ip = device_address(host)
-        context = device_tls_context(ip, **tls)
-        with open_device(ip, context) as stream:
+        context = device_tls_context(device_addresses(host)[0], **tls)
+        with open_device(host, context) as stream:
             certificate = stream.getpeercert(binary_form=True)
             if not certificate:
                 raise SetupError("device_tls", "Loona did not return a TLS certificate.")
@@ -158,7 +171,12 @@ class Setup:
         return fingerprint_for(host, self.tls)
 
     def saved_profile(self):
-        return self.profile
+        from loona_status import configured_profile
+
+        if self.profile is not None:
+            return self.profile
+        profile = configured_profile(self.path, self.config)
+        return profile if valid_profile(profile) else None
 
     def info(self):
         with self.lock:

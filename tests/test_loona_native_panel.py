@@ -1,11 +1,15 @@
+from contextlib import redirect_stderr
+from io import StringIO
+import json
 from pathlib import Path
-import tomllib
+import socket
 from tempfile import TemporaryDirectory
+import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from loona_api import main
-from loona_setup import Setup, SetupError
+from loona_setup import Setup, SetupError, connect_device
 import loona_protocol as protocol
 
 from test_loona_status import FINGERPRINT, PROFILE, DeviceStream
@@ -99,3 +103,52 @@ class NativePanelTest(unittest.TestCase):
         self.assertEqual(device.sent, [])
         self.assertEqual(path.read_text(encoding="utf-8"), original)
         self.assertFalse(setup.info()["configured"])
+
+    def test_running_setup_sees_a_profile_written_later(self):
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
+        profile_path = directory / "owner.json"
+        setup = Setup(directory / "loona.local.toml", {"profile": profile_path.name})
+        self.assertFalse(setup.info()["saved_account"])
+
+        profile_path.write_text(json.dumps(PROFILE), encoding="utf-8")
+
+        self.assertTrue(setup.info()["saved_account"])
+        self.assertEqual(setup.saved_profile(), PROFILE)
+
+    def test_login_rejects_profile_paths_that_overlap_configuration_or_tls(self):
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
+        path = directory / "loona.local.toml"
+        with (patch("sys.stdin.isatty", return_value=True),
+              patch("builtins.input") as prompt,
+              patch("loona_keyi.account_profile") as login):
+            for filename in (path.name, "ca.pem", "client.pem", "client.key"):
+                with self.subTest(filename=filename):
+                    original = (
+                        f'profile = "{filename}"\n'
+                        '[tls]\nca = "ca.pem"\nclient_cert = "client.pem"\nclient_key = "client.key"\n'
+                    )
+                    path.write_text(original, encoding="utf-8")
+                    stderr = StringIO()
+                    with redirect_stderr(stderr), self.assertRaises(SystemExit) as error:
+                        main(["login", "--config", str(path)])
+                    self.assertEqual(error.exception.code, 1)
+                    self.assertIn("Profil konta wymaga osobnego pliku", stderr.getvalue())
+                    self.assertEqual(path.read_text(encoding="utf-8"), original)
+            prompt.assert_not_called()
+            login.assert_not_called()
+
+    def test_connection_falls_back_to_another_private_address_only(self):
+        resolved = [
+            (socket.AF_INET6, socket.SOCK_STREAM, 0, "", ("fd00::10", 0, 0, 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("8.8.8.8", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("192.168.10.2", 0)),
+        ]
+        connection = object()
+        with (patch("loona_setup.socket.getaddrinfo", return_value=resolved),
+              patch("loona_setup.socket.create_connection",
+                    side_effect=[TimeoutError(), connection]) as connect):
+            self.assertIs(connect_device("loona.local", 9676, timeout=4), connection)
+        self.assertEqual(connect.call_args_list, [
+            call(("fd00::10", 9676), timeout=4),
+            call(("192.168.10.2", 9676), timeout=4),
+        ])

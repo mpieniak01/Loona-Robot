@@ -630,10 +630,13 @@ def main(argv=None):
             if not sys.stdin.isatty():
                 raise ValueError("Logowanie wymaga lokalnego terminala.")
             tls = configured_tls(args.config, config)
+            path = configured_profile_path(args.config, config)
+            protected_paths = {args.config, *(file.resolve() for file in tls.values())}
+            if path.resolve() in protected_paths:
+                raise ValueError("Profil konta wymaga osobnego pliku poza konfiguracją i plikami TLS.")
             region = input("Region konta KEYi [EU/US/JP/CN, Enter = EU]: ").strip().upper() or "EU"
             email = input("E-mail konta Hello Loona: ").strip()
             profile = account_profile(email, getpass("Hasło Hello Loona: "), region, **tls)
-            path = configured_profile_path(args.config, config)
             write_local(path, json.dumps(profile, indent=2) + "\n")
             if "account" in config:
                 print("Zapisano profil. Panel z sekcją [account] nadal używa profilu z pliku TOML.")

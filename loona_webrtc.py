@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 from queue import Empty, Full, Queue
-import socket
 import subprocess
 import sys
 import tempfile
@@ -17,6 +16,7 @@ import uuid
 
 import loona_media_protocol as wrtc
 import loona_protocol as protocol
+from loona_setup import connect_device
 from loona_usb_receiver import MAX_JPEG_BYTES, ReceiverHandler, ReceiverServer
 
 
@@ -282,7 +282,7 @@ def run(args):
                 if browser.to_robot.get(timeout=12).get("type") != "hello":
                     raise ConnectionError("Brak potwierdzenia uruchomienia strony lokalnej.")
                 robot = Reader(host, fingerprint=pin, tls=tls_files)
-                with socket.create_connection((robot.host, robot.port), timeout=4) as raw:
+                with connect_device(robot.host, robot.port, timeout=4) as raw:
                     with robot._ssl_context().wrap_socket(raw, server_hostname=robot.host) as tls:
                         robot.open_reader(tls)
                         authenticate(robot, profile)

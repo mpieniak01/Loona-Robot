@@ -55,7 +55,7 @@ class StatusTest(unittest.TestCase):
     def transport(self, responses):
         stream = DeviceStream(responses)
         factory = self.enterContext(patch("loona_status.ssl.create_default_context"))
-        connect = self.enterContext(patch("loona_status.socket.create_connection"))
+        connect = self.enterContext(patch("loona_setup.socket.create_connection"))
         context = factory.return_value
         context.wrap_socket.return_value = stream
         return stream, factory, connect, context

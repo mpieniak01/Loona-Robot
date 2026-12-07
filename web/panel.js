@@ -406,7 +406,6 @@ async function loadSetup() {
 }
 
 const setupErrors = {
-  sdk_missing: "Najpierw skonfiguruj lokalną bibliotekę project_loona.",
   device_tls: "Nie udało się potwierdzić połączenia TLS z robotem.",
   device_unreachable: "Robot nie odpowiedział pod tym adresem.",
   pin_mismatch: "Odcisk się zmienił. Sprawdź urządzenie ponownie.",

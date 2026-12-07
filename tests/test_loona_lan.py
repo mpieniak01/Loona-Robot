@@ -18,7 +18,7 @@ class LanTest(unittest.TestCase):
         self.profile = {"user_id": 123, "host": "test.invalid", "guide": 50}
         self.fingerprint = hashlib.sha256(b"test").hexdigest()
         self.reader = partial(loona_native_lan.Reader, fingerprint=self.fingerprint)
-        self.connect = self.enterContext(patch.object(loona_pilot_panel.socket, "create_connection"))
+        self.connect = self.enterContext(patch("loona_setup.socket.create_connection"))
         context = self.enterContext(patch.object(loona_native_lan.Reader, "_ssl_context"))
         tls = context.return_value.wrap_socket.return_value.__enter__.return_value
         tls.getpeercert.return_value = b"test"
