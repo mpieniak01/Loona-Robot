@@ -9,7 +9,7 @@ const LOONA_EN = {
   "Jasny": "Light",
   "Ciemny": "Dark",
   "Język panelu": "Panel language",
-  "Dokumentacja API ": "API documentation ",
+  "Dokumentacja API": "API documentation",
   "Pilot Loony": "Loona pilot",
   "Sesja robota": "Robot session",
   "Odczytaj stan": "Read status",

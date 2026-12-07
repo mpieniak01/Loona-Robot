@@ -1,52 +1,62 @@
-# Loona Robot
+# Loona-Robot
 
-[English instructions](README.en.md)
+[![Windows CI](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mpieniak01/Loona-Robot/actions/workflows/ci.yml)
+[![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](requirements.txt)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](requirements.txt)
+[![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-6BA539?logo=openapiinitiative&logoColor=white)](#use-the-api)
+[![MIT License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-Lokalne API i panel WWW do obsługi własnej Loony z Windowsa. Panel pokazuje stan robota, obraz, odsłuch i mikrofon. Udostępnia jazdę, STOP, gotowe akcje i pokaz talentów.
+[Polska instrukcja](README_PL.md) · [Download ZIP](https://github.com/mpieniak01/Loona-Robot/archive/refs/heads/main.zip)
 
-To niezależny projekt społeczności bez powiązania z KEYi. Połączenie sprawdziliśmy z Looną z firmware `1.5.22`.
+Loona Robot provides a local API and web panel for your own pet robot. The panel includes status, driving and STOP, the camera, two-way audio, preset actions and talent shows.
 
-Kod Loona Robot udostępniamy na licencji MIT. [Licencja](LICENSE)
+![Loona web panel in dark mode with robot status, camera controls, directional controls, and STOP](docs/panel.png)
 
-## 1. Pobierz kod
+*The Windows panel shown with example device readings.*
 
-Na stronie repozytorium na GitHubie wybierz **Code → Download ZIP**. Rozpakuj archiwum i otwórz PowerShell w katalogu zawierającym `start.ps1`.
+This is an independent community project with no affiliation with KEYi. We tested the connection with Loona firmware `1.5.22`.
 
-Jeśli masz Git, możesz sklonować repozytorium. Skopiuj adres HTTPS z menu **Code** i wklej go po uruchomieniu poniższych poleceń.
+The Loona Robot code is available under the MIT license. [License](LICENSE)
+
+## 1. Get the code
+
+On the repository's GitHub page, select **Code → Download ZIP**. Extract the archive and open PowerShell in the folder containing `start.ps1`.
+
+If you have Git, you can clone the repository. Copy the HTTPS address from the **Code** menu and paste it at the prompt.
 
 ```powershell
-$repo = Read-Host 'Wklej adres HTTPS repozytorium'
+$repo = Read-Host 'Paste the repository HTTPS address'
 git clone $repo loona-robot
 Set-Location loona-robot
 ```
 
-## 2. Przygotuj wymagania
+## 2. Prepare the prerequisites
 
-| Wymaganie | Jak je przygotować |
+| Requirement | How to prepare it |
 | --- | --- |
-| Windows i Python 3.13 | Zainstaluj Python z launcherem `py` i pipem. W nowym oknie PowerShell sprawdź `py -3.13 --version`. [Instrukcja Pythona dla Windows](https://docs.python.org/3.13/using/windows.html) |
-| Pakiety Pythona | Launcher tworzy lokalne `.venv` i instaluje **FastAPI** oraz **Uvicorn** z [requirements.txt](requirements.txt). Pip pobiera ich zależności automatycznie. |
-| Przeglądarka | Do panelu z kamerą i dźwiękiem użyj Chrome lub Edge. Na nadawanie z mikrofonu Windows zezwalasz w przeglądarce przy pierwszej próbie. |
-| Zgodna kopia `project_loona` | Bibliotekę przygotowujesz oddzielnie. Sprawdziliśmy zgodność z rewizją `8539e662`. Umieść gotową kopię w `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` albo ustaw `$env:LOONA_SDK_DIR = 'C:\ścieżka\do\project_loona'` w oknie PowerShell, w którym uruchomisz panel. Wybrany katalog ma zawierać `loona\client.py` i `tools\loona_login.py`. Dostęp do robota wymaga działającego transportu TLS biblioteki. [Projekt i instrukcja biblioteki](https://github.com/EldoonNemar/project_loona) |
-| Własna Loona | Skonfiguruj robota w Hello Loona i powiąż z własnym kontem. Wybudź go i połącz z tą samą siecią lokalną co komputer. Adres IP odczytasz z listy urządzeń routera. Skorzystaj z istniejącego profilu albo przygotuj region i dane logowania KEYi. |
+| Windows and Python 3.13 | Install Python with the `py` launcher and pip. In a new PowerShell window, check `py -3.13 --version`. [Python on Windows](https://docs.python.org/3.13/using/windows.html) |
+| Python packages | The launcher creates a local `.venv` and installs **FastAPI** and **Uvicorn** from [requirements.txt](requirements.txt). Pip installs their dependencies automatically. |
+| Browser | Use Chrome or Edge for video and audio. Allow access to the Windows microphone the first time you want to talk through Loona. |
+| Compatible `project_loona` copy | Prepare this library separately. We tested compatibility with revision `8539e662`. Place your working copy in `%LOCALAPPDATA%\LoonaRobot\project_loona-8539e662` or set `$env:LOONA_SDK_DIR = 'C:\path\to\project_loona'` in the same PowerShell window you use to start the panel. That folder should contain `loona\client.py` and `tools\loona_login.py`. The robot connection requires the library's working TLS transport. [Library project and instructions](https://github.com/EldoonNemar/project_loona) |
+| Your Loona | Set up the robot in Hello Loona and link it to your own account. Wake the robot and connect it to the same local network as your computer. Find the address in your router's device list. Use an existing local profile or have your KEYi region and sign-in details ready. |
 
-Internet jest potrzebny przy pobieraniu pakietów i przy logowaniu do KEYi. Node.js służy wyłącznie do sprawdzenia składni JavaScript w CI.
+Internet access is needed to download packages and sign in to KEYi. Node.js is used only for the JavaScript syntax check in CI.
 
-Panel można otworzyć jeszcze przed dodaniem biblioteki. Kreator zgłosi jej brak przy próbie sprawdzenia urządzenia.
+You can open the panel before adding the library. Setup reports the missing library when you inspect a device.
 
-## 3. Uruchom panel
+## 3. Start the panel
 
-W PowerShellu, w katalogu z `start.ps1`, uruchom:
+In PowerShell, from the folder containing `start.ps1`, run:
 
 ```powershell
 .\start.ps1
 ```
 
-Skrypt otwiera panel pod `http://127.0.0.1:8771/`. Użyj `.\start.ps1 -NoBrowser`, aby uruchomić sam serwer, albo `.\start.ps1 -Port 8780`, jeśli port jest zajęty. Zatrzymasz usługę klawiszami Ctrl+C w jej terminalu.
+The launcher opens the panel at `http://127.0.0.1:8771/`. Use `.\start.ps1 -NoBrowser` to start the service alone, or `.\start.ps1 -Port 8780` if the default port is busy. Press Ctrl+C in the terminal to stop it. Pick **English** in the header to change the interface language.
 
-Samą instalację pakietów wykonasz poleceniem `.\start.ps1 -InstallOnly`. Launcher instaluje dystrybucje binarne z wersjami zadeklarowanymi w `requirements.txt`.
+Use `.\start.ps1 -InstallOnly` to install dependencies without starting the service. The launcher installs wheels using the versions declared in `requirements.txt`.
 
-Jeśli zasady Windows blokują skrypt PowerShell, uruchom te polecenia w tym samym katalogu:
+If Windows policy blocks the PowerShell script, run these commands from the same folder:
 
 ```powershell
 py -3.13 -m venv .venv
@@ -54,51 +64,50 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m loona_api serve --open-browser
 ```
 
-W nagłówku panelu wybierz motyw jasny, ciemny albo systemowy. Motyw systemowy podąża za ustawieniem wyglądu urządzenia przekazywanym przez przeglądarkę.
-W tym samym miejscu możesz wybrać język polski albo angielski.
+## 4. Connect your Loona
 
-## 4. Połącz własną Loonę
+### Set up in the web panel
 
-### Konfiguracja w przeglądarce
+1. Open **Loona setup**, enter the robot address, then choose **Inspect device**. Verify the displayed certificate fingerprint and confirm the device.
+2. Choose **Use existing profile** or sign in to a Hello Loona account linked to the robot. New sign-in asks for the account region, email address and password.
+3. Choose **Verify account and connect**. The service verifies the owner profile and reads device status without starting the pilot. For persistent setup, check **Save the profile, address and fingerprint on this computer** before applying.
 
-1. W sekcji **Konfiguracja Loony** wpisz adres robota i wybierz **Sprawdź urządzenie**. Porównaj odcisk i potwierdź wybrany egzemplarz.
-2. Wybierz istniejący profil albo zaloguj się na konto Hello Loona przypisane do urządzenia. Przy wyborze nowego konta podaj region, e-mail i hasło. Jeśli wolisz ominąć formularz przeglądarki, skorzystaj z terminala.
-3. Wybierz **Sprawdź konto i połącz**. Panel sprawdzi autoryzację i odczyta stan bez uruchamiania pilota. Gdy zechcesz zachować ustawienia, zaznacz **Zapisz profil, adres i odcisk na tym komputerze** przed sprawdzeniem.
+The application uses the password once to sign in to KEYi. It keeps passwords out of saved profiles and browser storage. Browser password managers have their own settings. The terminal option avoids entering passwords in a web form.
 
-Przy zaznaczonej zgodzie profil i konfiguracja trafią do `loona.local.toml` na komputerze uruchamiającym usługę. Bez zgody działają w pamięci do zamknięcia usługi, a wcześniej zapisany plik zachowuje poprzednią konfigurację. Aplikacja używa hasła jednorazowo do zalogowania w KEYi. Opcję zapamiętywania haseł przez przeglądarkę kontrolujesz w ustawieniach przeglądarki.
+With saving enabled, `loona.local.toml` contains the robot address, fingerprint and account metadata on the computer running the service. Without saving, the selected configuration stays in service memory until shutdown. Any previously saved configuration remains available for the next launch.
 
-### Konfiguracja w terminalu
+### Set up from the terminal
 
 ```powershell
-.\start.ps1 -Setup -Language pl
+.\start.ps1 -Setup -Language en
 ```
 
-Kreator pyta o adres, potwierdzenie odcisku, konto i zgodę na zapis. Hasło jest wpisywane z ukrytym echem. Po weryfikacji terminal uruchamia tę samą usługę i otwiera panel. Opcja `-NoBrowser` pozostawia uruchomioną samą usługę, również przy konfiguracji w pamięci.
+The terminal asks you to verify the robot fingerprint, choose an existing profile or sign in, and decide whether to save. Password entry is hidden. After verification, the same service starts. Add `-NoBrowser` to keep it running without opening a browser window. To change only the robot, reuse the existing account and choose the other device.
 
-### Ręczna konfiguracja innego egzemplarza
+### Set up another robot manually
 
-Skopiuj `loona.example.toml` do `loona.local.toml`. Wpisz adres swojej Loony i sprawdzony odcisk SHA-256 certyfikatu tego egzemplarza. Przy własnym urządzeniu można odczytać odcisk po zestawieniu połączenia TLS. Polecenie nie zapisuje go automatycznie.
+Copy `loona.example.toml` to `loona.local.toml` and enter your robot's address and verified SHA-256 certificate fingerprint. You can read the fingerprint over TLS. The fingerprint command displays it for you to verify and save manually.
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
-.\.venv\Scripts\python.exe -m loona_api fingerprint --host ADRES_LOONY
+.\.venv\Scripts\python.exe -m loona_api fingerprint --host YOUR_LOONA_ADDRESS
 .\.venv\Scripts\python.exe -m loona_api login
 ```
 
-Logowanie zapisuje profil konta w katalogu użytkownika. Jeśli profil już działa, można go wykorzystać. Parametr `--sdk-dir` wskazuje inną lokalną kopię biblioteki w poleceniach `fingerprint` i `login`. Przy uruchomieniu panelu odpowiednikiem parametru jest `sdk_dir` w pliku TOML. Zamknij wcześniejszą sesję pilota na tym robocie przed otwarciem nowej.
+Sign-in saves an account profile in your user directory. You can reuse an existing profile for the linked account. Pass `--sdk-dir` to either command to select another local copy of the library, or set `sdk_dir` in the TOML file for the panel.
 
-## 5. Sprawdź odczyt stanu
+## 5. Verify the status read
 
-Wybierz **Odczytaj stan**. Jeśli panel pokazuje odczytane dane urządzenia, na przykład wersję oprogramowania, konfiguracja jest gotowa. Ten test działa przy zamkniętej sesji pilota.
+Choose **Read status**. Setup is complete when the panel shows a reading from the robot, such as its firmware version. This check works with the pilot session closed.
 
-Jeśli panel zgłasza brak biblioteki, sprawdź układ katalogu `project_loona` z kroku 2. Przy braku odpowiedzi robota sprawdź, czy jest wybudzony, ma aktualny adres i czy wcześniejsza sesja Hello Loona lub innego panelu została zamknięta. Gdy robot odrzuca profil, sprawdź przypisanie do konta i region logowania. Przy zmianie odcisku zweryfikuj urządzenie ponownie.
+If the library is missing, check the `project_loona` folder layout in step 2. If the robot does not respond, check that it is awake and still has the same address, and close earlier pilot sessions in Hello Loona or another panel. If Loona rejects your profile, check its account and your sign-in region. Verify the device again if the fingerprint changes.
 
-Po sprawdzeniu połączenia możesz otworzyć sesję pilota, uruchomić kamerę i odsłuch oraz przytrzymać kontrolkę mówienia, aby przekazać dźwięk do Loony. Przed jazdą potwierdź wolne miejsce. **STOP** przerywa bieżący ruch, a **Zamknij sesję** zwalnia pilota i może przywrócić autonomię robota. Pokaz talentów uruchom po zamknięciu sesji pilota.
+After verifying the connection, open a pilot session to use the camera or send commands. Confirm the robot has clear space before driving. **STOP** cancels the current command. Closing the pilot session can return Loona to autonomous operation. For microphone audio, hold the talk button and release it to stop. Talent shows use their own robot session and can be started from the disconnected pilot screen.
 
-## API v1
+## Use the API
 
-Lokalna dokumentacja jest pod `/docs`, a specyfikacja OpenAPI 3.1 pod `/openapi.json`. Błędy mają format `application/problem+json`. Polecenia asynchroniczne zwracają `202 Accepted` oraz nagłówek `Location` prowadzący do stanu operacji. [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-202-accepted) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)
+The panel provides a local API reference at `/docs` and its OpenAPI 3.1 schema at `/openapi.json`. Commands under `/api/v1` return `202 Accepted` and a `Location` header for the operation status. A successful send describes the protocol operation. The operator verifies physical movement.
 
 ```powershell
 $loonaApi = 'http://127.0.0.1:8771/api/v1'
@@ -108,14 +117,12 @@ Invoke-RestMethod "$loonaApi/operations/$($read.id)"
 Invoke-RestMethod "$loonaApi/status"
 ```
 
-Odczyt stanu odpytywany poza sesją pilota nie przełącza robota na sterowanie. Przy ruchu pole `operator_ready` wymaga jawnego potwierdzenia. STOP zachowuje aktywną sesję. Zwolnienie pilota to oddzielne polecenie i może przywrócić autonomię robota. Wartości `moving` i `stop_sent` w polu `drive_state` opisują wysłane komendy. Fizyczny efekt ocenia operator.
-
-## Kontrola przed wydaniem
+## Pre-release checks
 
 ```powershell
 .\check.ps1 -Audit
 ```
 
-Polecenie sprawdza pakiety, testy API i konfiguracji, składnię JavaScript, jeśli jest dostępny Node.js, oraz obecność prywatnych plików i nagłówków kluczy PEM w Git. `-Audit` dodatkowo sprawdza zainstalowane pakiety w bazie znanych podatności przez `pip-audit`. Narzędzie audytu trafia do osobnego środowiska `.venv-audit`.
+This checks package consistency, the API and setup tests, the OpenAPI contract, JavaScript syntax when Node.js is available, and Git for private files and PEM private key markers. `-Audit` also checks the installed packages against known vulnerabilities with `pip-audit`. The audit tool runs in a separate `.venv-audit` environment.
 
-Windows CI uruchamia te same kontrole jako **Windows tests and dependency audit**. Testy korzystają z atrap, a testy wymagające lokalnej kopii `project_loona` lub dodatkowych narzędzi raportują pominięcie. Zakres kontroli obejmuje kod z repozytorium i pakiety z jego środowiska. [Workflow CI](.github/workflows/ci.yml) · [Zakres audytu pip-audit](https://github.com/pypa/pip-audit)
+Windows CI runs the same checks as **Windows tests and dependency audit**. Tests use fakes. Checks that need the local SDK or other optional tools report skips. This covers repository files and packages installed in the panel's Python environment. [CI workflow](.github/workflows/ci.yml) · [pip-audit scope](https://github.com/pypa/pip-audit)
