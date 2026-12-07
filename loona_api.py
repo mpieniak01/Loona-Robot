@@ -3,11 +3,8 @@
 import argparse
 from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime
-from getpass import getpass
 from html import escape
 from http import HTTPStatus
-import ipaddress
-import json
 import os
 from pathlib import Path
 from queue import Empty, Full
@@ -15,17 +12,17 @@ import re
 import subprocess
 import tempfile
 import time
-import tomllib
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 import uvicorn
 
-from loona_setup import Setup, SetupError, client_sdk, fingerprint_for, load_profile, native_pilot, valid_profile
+from loona_setup import native_pilot
+from loona_status import load_config
 
 ROOT = Path(__file__).resolve().parent
 API = "/api/v1"
@@ -78,29 +75,6 @@ class Show(OperatorCommand):
 
 class Note(Input):
     text: Annotated[str, Field(min_length=1, max_length=280, pattern=r"\S")]
-
-
-class DeviceAddress(Input):
-    host: Annotated[str, Field(min_length=1, max_length=253)]
-
-
-class NewAccount(Input):
-    region: Literal["EU", "US", "JP", "CN"]
-    email: Annotated[str, Field(min_length=1, max_length=254)]
-    password: Annotated[SecretStr, Field(min_length=1, max_length=512)]
-
-
-class SetupInput(DeviceAddress):
-    fingerprint: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
-    remember: bool = False
-    account: NewAccount | None = None
-
-
-class SetupInfo(BaseModel):
-    configured: bool
-    host: str | None
-    saved_account: bool
-    remembered: bool
 
 
 class IceCandidate(Input):
@@ -215,12 +189,10 @@ class Problem(BaseModel):
     instance: str
 
 
-def problem(request, status, detail, headers=None, code=None):
+def problem(request, status, detail, headers=None):
     data = Problem(title=HTTPStatus(status).phrase, status=status, detail=detail,
                    instance=request.url.path)
     body = data.model_dump()
-    if code:
-        body["code"] = code
     return JSONResponse(body, status_code=status, headers=headers,
                         media_type="application/problem+json")
 
@@ -251,7 +223,7 @@ def stream_frames(video):
         yield header.encode("ascii") + jpeg + b"\r\n"
 
 
-def create_app(pilot, setup=None):
+def create_app(pilot):
     @asynccontextmanager
     async def lifespan(_app):
         yield
@@ -274,9 +246,6 @@ def create_app(pilot, setup=None):
             if ((origin is not None and origin.lower() != f"http://{host}")
                     or request.headers.get("sec-fetch-site") == "cross-site"):
                 return problem(request, 403, "Polecenie musi pochodzić z lokalnej aplikacji.")
-            if request.url.path.startswith(API + "/setup/") and (
-                    origin is None or request.headers.get("x-loona-setup") != "1"):
-                return problem(request, 403, "Open setup in the local Loona panel.")
             if request.url.path.startswith(API + "/") and request.method == "POST":
                 content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
                 length = request.headers.get("content-length")
@@ -320,34 +289,6 @@ def create_app(pilot, setup=None):
         if media is None:
             raise HTTPException(410, "Ta sesja audio i wideo jest już zamknięta.")
         return media
-
-    @app.exception_handler(SetupError)
-    async def setup_error(request, error):
-        return problem(request, 409, str(error), code=error.code)
-
-    if setup is not None:
-        def setup_host(host):
-            try:
-                return verify_host(host)
-            except ValueError:
-                raise SetupError("invalid_host", "Enter the address of your Loona.") from None
-
-        @router.get("/setup", response_model=SetupInfo, tags=["Setup"])
-        def setup_info():
-            return setup.info()
-
-        @router.post("/setup/device", tags=["Setup"], responses={409: problem_doc(409)})
-        def inspect_device(body: DeviceAddress):
-            return {"fingerprint": fingerprint_for(setup_host(body.host))}
-
-        @router.post("/setup/apply", tags=["Setup"], responses={409: problem_doc(409)})
-        def configure(body: SetupInput):
-            account = body.account
-            return setup.apply(
-                setup_host(body.host), body.fingerprint, remember=body.remember,
-                region=account.region if account else None, email=account.email.strip() if account else None,
-                password=account.password.get_secret_value() if account else None,
-            )
 
     @router.get("/status", response_model=Status, tags=["Stan"])
     def get_status():
@@ -564,38 +505,6 @@ td,th{padding:.6rem;text-align:left;border-bottom:1px solid #435157} code{overfl
     return app
 
 
-def verify_host(host):
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        if len(host) > 253 or not all(re.fullmatch(r"(?!-)[a-zA-Z0-9-]{1,63}(?<!-)", part)
-                                     for part in host.rstrip(".").split(".")):
-            raise ValueError("Podaj adres IP lub nazwę własnej Loony w sieci.") from None
-    else:
-        if address.is_unspecified or address.is_multicast:
-            raise ValueError("Podaj adres własnej Loony w sieci.")
-    return host
-
-
-def load_config(path):
-    path = path.resolve()
-    with path.open("rb") as file:
-        config = tomllib.load(file)
-    host = config.get("host")
-    fingerprint = config.get("certificate_sha256")
-    if not isinstance(host, str) or not isinstance(fingerprint, str):
-        raise ValueError("W konfiguracji podaj host i certificate_sha256.")
-    fingerprint = fingerprint.replace(":", "").lower()
-    if not re.fullmatch(r"[a-f0-9]{64}", fingerprint):
-        raise ValueError("Odcisk SHA-256 musi zawierać 64 cyfry szesnastkowe.")
-    for key in ("profile", "sdk_dir"):
-        if key in config:
-            if not isinstance(config[key], str) or not config[key]:
-                raise ValueError(f"Wartość {key} musi być ścieżką.")
-            config[key] = path.parent / Path(os.path.expandvars(config[key])).expanduser()
-    return verify_host(host), fingerprint, config
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -603,55 +512,13 @@ def main(argv=None):
     serve.add_argument("--config", type=Path, default=ROOT / "loona.local.toml")
     serve.add_argument("--port", type=int, default=8771)
     serve.add_argument("--open-browser", action="store_true")
-    configure = commands.add_parser("setup", help="Configure account and device in the terminal")
-    configure.add_argument("--config", type=Path, default=ROOT / "loona.local.toml")
-    configure.add_argument("--sdk-dir", type=Path)
-    configure.add_argument("--port", type=int, default=8771)
-    configure.add_argument("--lang", choices=("pl", "en"), default="pl")
-    configure.add_argument("--open-browser", action="store_true")
-    fingerprint = commands.add_parser("fingerprint", help="Odczytaj odcisk certyfikatu własnej Loony")
-    fingerprint.add_argument("--host", required=True)
-    fingerprint.add_argument("--sdk-dir", type=Path)
-    login = commands.add_parser("login", help="Zapisz lokalny profil konta")
-    login.add_argument("--sdk-dir", type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command in ("serve", "setup"):
-            if not 1 <= args.port <= 65535:
-                parser.error("Port musi należeć do zakresu 1–65535.")
-            host, pin, config = load_config(args.config) if args.config.is_file() else (None, None, {})
-            sdk_dir = getattr(args, "sdk_dir", None) or config.get("sdk_dir")
-        else:
-            sdk_dir = args.sdk_dir
-        if sdk_dir:
-            os.environ["LOONA_SDK_DIR"] = str(sdk_dir.expanduser().resolve())
-
-        if args.command == "login":
-            client_sdk().login()
-            return 0
-        if args.command == "fingerprint":
-            print(fingerprint_for(verify_host(args.host)))
-            return 0
-
-        if "tls" in config:
-            if args.command == "setup":
-                raise ValueError("The native connection uses an existing account profile and local TLS configuration.")
-            pilot = native_pilot(args.config, config, host, pin)
-            setup = None
-        else:
-            profile = config.get("account")
-            try:
-                sdk = client_sdk()
-                if not valid_profile(profile):
-                    profile = load_profile(config.get("profile", sdk.PROFILE))
-            except SetupError:
-                profile = None
-            setup = Setup(args.config, host=host, pin=pin, profile=profile, sdk_dir=sdk_dir)
-            pilot = setup
-        if args.command == "setup":
-            setup_terminal(setup, args.lang)
+        if not 1 <= args.port <= 65535:
+            parser.error("Port musi należeć do zakresu 1–65535.")
+        host, pin, config = load_config(args.config)
+        pilot = native_pilot(args.config, config, host, pin)
         url = f"http://127.0.0.1:{args.port}/"
-        browser_url = f"{url}?lang={args.lang}" if args.command == "setup" else url
         with ExitStack() as stack:
             if args.open_browser:
                 browser_path = next((Path(os.environ.get(key, "")) / suffix
@@ -666,43 +533,16 @@ def main(argv=None):
                 browser = stack.enter_context(subprocess.Popen([
                     str(browser_path), f"--user-data-dir={browser_profile}", "--no-first-run",
                     "--disable-background-networking", "--disable-features=WebRtcHideLocalIpsWithMdns",
-                    browser_url,
+                    url,
                 ]))
                 stack.callback(lambda: browser.terminate() if browser.poll() is None else None)
             print(f"Panel Loona · {url}\nDokumentacja API · {url}docs", flush=True)
-            uvicorn.run(create_app(pilot, setup), host="127.0.0.1", port=args.port, access_log=False,
+            uvicorn.run(create_app(pilot), host="127.0.0.1", port=args.port, access_log=False,
                         proxy_headers=False,
                         timeout_graceful_shutdown=5)
-    except (OSError, ValueError, EOFError) as error:
+    except (OSError, ValueError) as error:
         parser.exit(1, f"Loona: {error}\n")
     return 0
-
-
-def setup_terminal(setup, language):
-    import sys
-
-    en = language == "en"
-    if not sys.stdin.isatty():
-        raise ValueError("Setup needs an interactive terminal." if en else "Konfiguracja wymaga terminala.")
-    host = verify_host(input("Loona address: " if en else "Adres Loony: ").strip())
-    pin = fingerprint_for(host)
-    print(("Certificate fingerprint: " if en else "Odcisk certyfikatu: ") + pin)
-    if input("Trust this device? [y/N]: " if en else "Zaufaj temu urządzeniu? [t/N]: ").lower() != ("y" if en else "t"):
-        raise ValueError("Setup cancelled." if en else "Anulowano konfigurację.")
-    account = {}
-    if not setup.saved_profile() or input(
-        "Use saved account? [Y/n]: " if en else "Użyć zapisanego konta? [T/n]: "
-    ).strip().lower() == "n":
-        account = {
-            "region": input("KEYi region [EU/US/JP/CN, EU]: ").strip().upper() or "EU",
-            "email": input("Email: " if en else "E-mail: ").strip(),
-            "password": getpass("Password: " if en else "Hasło: "),
-        }
-    remember = input("Save locally after verification? [y/N]: " if en else
-                     "Zapisać lokalnie po weryfikacji? [t/N]: ").lower() == ("y" if en else "t")
-    result = setup.apply(host, pin, remember=remember, **account)
-    print("Device verified." if en else "Urządzenie zweryfikowane.")
-    print(json.dumps(result["readings"], ensure_ascii=False))
 
 
 if __name__ == "__main__":

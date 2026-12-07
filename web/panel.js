@@ -60,11 +60,6 @@ let journalKey = "";
 let wantsMediaUntil = 0;
 let ownedMediaId;
 let mountedMediaId;
-let configuration;
-let inspectedHost;
-let inspecting = false;
-let applyingSetup = false;
-
 function writeText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
@@ -85,7 +80,6 @@ async function request(path, method = "GET", data, timeout = 4000) {
   const options = { method, cache: "no-store", signal: AbortSignal.timeout(timeout) };
   if (data !== undefined) {
     options.headers = { "Content-Type": "application/json" };
-    if (path.startsWith("/setup/")) options.headers["X-Loona-Setup"] = "1";
     options.body = JSON.stringify(data);
   }
   const response = await fetch("/api/v1" + path, options);
@@ -94,7 +88,6 @@ async function request(path, method = "GET", data, timeout = 4000) {
   if (!response.ok) {
     const detail = typeof body?.detail === "string" ? body.detail : body?.title;
     const error = new Error(robotText(detail) || tr("Panel odrzucił polecenie."));
-    error.code = body?.code;
     throw error;
   }
   return body;
@@ -194,10 +187,9 @@ function render() {
     statusChecked ? tr("Brak łączności z panelem") : tr("Łączenie z panelem"));
   connection.dataset.tone = !connected ? "error" : active ? "active" : idle ? "" : "working";
   writeText(session, phase && phase !== "idle" && phase !== "reading" ? tr("Zamknij sesję") : tr("Otwórz sesję"));
-  const needsSetup = configuration?.configured === false;
-  session.disabled = !connected || needsSetup || phase === "reading" || waiting.has("session") ||
+  session.disabled = !connected || phase === "reading" || waiting.has("session") ||
     (idle && !capabilities?.movements?.length);
-  byId("read-state").disabled = needsSetup || !(idle || active) || !!busy;
+  byId("read-state").disabled = !(idle || active) || !!busy;
   byId("stop").disabled = !phase || phase === "idle" || phase === "reading" || waiting.has("stop");
   writeText(byId("drive-state"), !connected || phase !== "active" ? tr("Stan kół nieznany") :
     ({ moving: tr("Polecenie jazdy wysłane"), stop_sent: tr("STOP wysłany") })[state.drive_state] ??
@@ -212,7 +204,7 @@ function render() {
   byId("stand").hidden = !actualPilot || !folded;
   byId("stand").disabled = !actualPilot || !folded || !checked || !!busy;
   byId("show-number").disabled = !idle || !capabilities?.shows?.length;
-  byId("show-start").disabled = needsSetup || !idle || !checked || !!busy || !capabilities?.shows?.length;
+  byId("show-start").disabled = !idle || !checked || !!busy || !capabilities?.shows?.length;
   writeText(byId("show-help"), active ? tr("Zamknij sesję pilota przed pokazem.") : tr("Pokaz otwiera własną sesję robota."));
   renderTelemetry();
   renderMedia(actualPilot && (!busy || !!state?.media));
@@ -393,122 +385,3 @@ async function poll() {
 }
 loadCapabilities();
 poll();
-
-const setupForm = byId("setup-form");
-const hostField = byId("setup-host");
-const accountField = byId("setup-account");
-const fingerprintField = byId("setup-fingerprint");
-const trustField = byId("trust-device");
-const inspectButton = byId("inspect-device");
-const applyButton = byId("apply-setup");
-
-function renderSetup() {
-  const newAccount = accountField.value === "new";
-  byId("setup-credentials").hidden = !newAccount;
-  byId("setup-email").required = byId("setup-password").required = newAccount;
-  inspectButton.disabled = inspecting || applyingSetup || !hostField.value.trim();
-  applyButton.disabled = inspecting || applyingSetup || !trustField.checked ||
-    !fingerprintField.textContent || inspectedHost !== hostField.value.trim();
-}
-
-async function loadSetup() {
-  try {
-    configuration = await request("/setup");
-  } catch {
-    return;
-  }
-  const card = byId("setup-card");
-  card.hidden = false;
-  if (!configuration.configured) card.open = true;
-  if (!hostField.value) hostField.value = configuration.host || "";
-  const saved = accountField.querySelector('[value="saved"]');
-  saved.disabled = !configuration.saved_account;
-  if (!configuration.saved_account) accountField.value = "new";
-  renderSetup();
-  render();
-}
-
-const setupErrors = {
-  sdk_missing: "Najpierw skonfiguruj lokalną bibliotekę project_loona.",
-  device_tls: "Nie udało się potwierdzić połączenia TLS z robotem.",
-  device_unreachable: "Robot nie odpowiedział pod tym adresem.",
-  pin_mismatch: "Odcisk się zmienił. Sprawdź urządzenie ponownie.",
-  account_rejected: "Robot odrzucił to konto.",
-  state_unavailable: "Robot zaakceptował konto, ale nie zwrócił stanu.",
-  busy: "Najpierw zamknij bieżącą sesję robota.",
-  login_failed: "Logowanie KEYi nie powiodło się lub konto nie ma robota.",
-  keyi_unavailable: "Usługa logowania KEYi nie odpowiedziała.",
-  profile_missing: "Wybierz logowanie do konta.",
-  save_failed: "Nie udało się zapisać lokalnej konfiguracji.",
-  invalid_host: "Wpisz adres swojej Loony.",
-};
-function setupError(error) {
-  return loonaLanguage === "pl" ? setupErrors[error.code] || error.message : error.message;
-}
-
-function clearFingerprint() {
-  inspectedHost = null;
-  fingerprintField.textContent = "";
-  fingerprintField.hidden = true;
-  trustField.checked = false;
-}
-hostField.addEventListener("input", () => { clearFingerprint(); renderSetup(); });
-accountField.addEventListener("change", renderSetup);
-trustField.addEventListener("change", renderSetup);
-inspectButton.addEventListener("click", async () => {
-  inspecting = true;
-  clearFingerprint();
-  renderSetup();
-  const host = hostField.value.trim();
-  const output = byId("setup-result");
-  output.textContent = tr("Weryfikacja…");
-  try {
-    const result = await request("/setup/device", "POST", {host}, 12000);
-    if (host === hostField.value.trim()) {
-      inspectedHost = host;
-      fingerprintField.textContent = result.fingerprint;
-      fingerprintField.hidden = false;
-    }
-    output.textContent = "";
-  } catch (error) {
-    output.textContent = setupError(error);
-  } finally {
-    inspecting = false;
-    renderSetup();
-  }
-});
-setupForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  if (applyButton.disabled) return;
-  applyingSetup = true;
-  renderSetup();
-  const output = byId("setup-result");
-  const password = byId("setup-password");
-  const body = {host: inspectedHost, fingerprint: fingerprintField.textContent,
-    remember: byId("remember-setup").checked};
-  if (accountField.value === "new") {
-    body.account = {region: byId("setup-region").value, email: byId("setup-email").value.trim(),
-      password: password.value};
-  }
-  password.value = "";
-  output.textContent = tr("Weryfikacja…");
-  try {
-    const pending = request("/setup/apply", "POST", body, 45000);
-    delete body.account;
-    const result = await pending;
-    await loadSetup();
-    accountField.value = "saved";
-    byId("setup-email").value = "";
-    ready.checked = false;
-    clearFingerprint();
-    await loadStatus();
-    output.textContent = tr(result.remembered ? "Loona zaakceptowała konto. Konfiguracja zapisana." :
-      "Loona zaakceptowała konto. Konfiguracja działa tylko w tej sesji.");
-  } catch (error) {
-    output.textContent = setupError(error);
-  } finally {
-    applyingSetup = false;
-    renderSetup();
-  }
-});
-loadSetup();

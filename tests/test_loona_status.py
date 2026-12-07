@@ -76,6 +76,17 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_3)
         connect.assert_called_once_with(("192.168.10.2", 9676), timeout=4.0)
 
+    def test_loona_chain_compatibility_keeps_ca_verification(self):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.verify_flags |= ssl.VERIFY_X509_STRICT
+        original = context.verify_flags
+        with (patch("loona_status.ssl.create_default_context", return_value=context),
+              patch.object(context, "load_cert_chain")):
+            pin, result = loona_status.prepare_tls("192.168.10.2", FINGERPRINT, **TLS_FILES)
+        self.assertEqual(pin, FINGERPRINT)
+        self.assertEqual(result.verify_mode, ssl.CERT_REQUIRED)
+        self.assertEqual(result.verify_flags, original & ~ssl.VERIFY_X509_STRICT)
+
     def test_fingerprint_mismatch_sends_no_application_commands(self):
         stream, _, _, _ = self.transport(b"")
         with self.assertRaisesRegex(loona_status.StatusError, "fingerprint does not match"):

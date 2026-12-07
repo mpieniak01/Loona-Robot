@@ -1,13 +1,12 @@
-# Wpisz adres swojej Loony i odcisk SHA-256 jej certyfikatu.
+# Private IP address and verified SHA-256 fingerprint of your Loona.
 host = "192.0.2.10"
 certificate_sha256 = ""
 
-# Domyślnie usługa korzysta z istniejącego katalogu %LOCALAPPDATA%/LoonaRobot.
+# Defaults to the existing %LOCALAPPDATA%/LoonaRobot/account.json.
 # profile = "%LOCALAPPDATA%/LoonaRobot/account.json"
-# sdk_dir = "%LOCALAPPDATA%/LoonaRobot/project_loona-8539e662"
 
-# Native connection. Use a trusted device CA and your authorized client identity.
-# [tls]
-# ca = "%LOCALAPPDATA%/LoonaRobot/tls/ca.pem"
-# client_cert = "%LOCALAPPDATA%/LoonaRobot/tls/client.pem"
-# client_key = "%LOCALAPPDATA%/LoonaRobot/tls/client.key"
+# Keep TLS files outside the repository. Adjust these paths for your installation.
+[tls]
+ca = "%LOCALAPPDATA%/LoonaRobot/tls/ca.pem"
+client_cert = "%LOCALAPPDATA%/LoonaRobot/tls/client.pem"
+client_key = "%LOCALAPPDATA%/LoonaRobot/tls/client.key"

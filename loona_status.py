@@ -37,6 +37,18 @@ class StatusError(ValueError):
     """The connection or response cannot be used to report device status."""
 
 
+def load_config(path):
+    try:
+        with path.open("rb") as file:
+            config = tomllib.load(file)
+    except FileNotFoundError:
+        raise StatusError("Local configuration missing. Copy loona.example.toml to loona.local.toml.") from None
+    host, pin = config.get("host"), config.get("certificate_sha256")
+    if not isinstance(host, str) or not isinstance(pin, str):
+        raise StatusError("Set host and certificate_sha256 in the local configuration.")
+    return host, pin, config
+
+
 class ReadSession:
     def __init__(self, stream):
         self.stream = stream
@@ -105,17 +117,32 @@ class ReadSession:
 
 
 def prepare_tls(host, fingerprint, *, ca, client_cert, client_key):
-    ip = ipaddress.ip_address(host)
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        raise StatusError("Use the private IP address of your Loona.") from None
     if ip.is_global or ip.is_unspecified or ip.is_multicast:
         raise StatusError("Use the private IP address of your Loona.")
     pin = fingerprint.replace(":", "").lower()
     if not re.fullmatch(r"[0-9a-f]{64}", pin):
         raise StatusError("Set the verified SHA-256 fingerprint of your Loona.")
-    context = ssl.create_default_context(cafile=str(ca))
+    try:
+        context = ssl.create_default_context(cafile=str(ca))
+    except FileNotFoundError:
+        raise StatusError("TLS CA file missing. Check [tls].ca.") from None
+    # Loona's chain has pathLen without keyCertSign. Python 3.13 enables
+    # strict X.509 checks by default. Keep CA verification and the device pin.
+    context.verify_flags &= ~ssl.VERIFY_X509_STRICT
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     # The pinned fingerprint identifies the device in place of a DNS name.
     context.check_hostname = False
-    context.load_cert_chain(certfile=str(client_cert), keyfile=str(client_key))
+    try:
+        context.load_cert_chain(certfile=str(client_cert), keyfile=str(client_key))
+    except FileNotFoundError:
+        missing = [field for field, path in (("client_cert", client_cert), ("client_key", client_key))
+                   if not Path(path).is_file()]
+        fields = ", ".join(missing) or "client_cert and client_key"
+        raise StatusError(f"TLS client file missing. Check [tls] fields: {fields}.") from None
     return pin, context
 
 
@@ -141,7 +168,10 @@ def configured_profile(config_file, config):
     if "account" in config:
         return config["account"]
     if "profile" in config:
-        path = config_file.parent / Path(os.path.expandvars(config["profile"])).expanduser()
+        value = config["profile"]
+        if not isinstance(value, str) or not value.strip():
+            raise StatusError("Set profile to the path of a local account JSON file.")
+        path = config_file.resolve().parent / Path(os.path.expandvars(value)).expanduser()
     else:
         data = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
         path = data / "LoonaRobot" / "account.json"
@@ -168,10 +198,7 @@ def main(argv=None):
     parser.add_argument("--check-config", action="store_true", help="Validate local settings without connecting")
     args = parser.parse_args(argv)
     try:
-        config = tomllib.loads(args.config.read_text(encoding="utf-8"))
-        host, pin = config.get("host"), config.get("certificate_sha256")
-        if not isinstance(host, str) or not isinstance(pin, str):
-            raise StatusError("Set host and certificate_sha256 in the local configuration.")
+        host, pin, config = load_config(args.config)
         profile = configured_profile(args.config, config)
         tls_files = {"ca": args.ca, "client_cert": args.client_cert, "client_key": args.client_key}
         if all(value is None for value in tls_files.values()):

@@ -7,7 +7,7 @@ from loona_api import main
 
 
 class NativePanelTest(unittest.TestCase):
-    def test_serve_starts_native_pilot_without_loading_legacy_sdk(self):
+    def test_serve_starts_native_pilot_with_local_config(self):
         directory = Path(self.enterContext(TemporaryDirectory())).resolve()
         path = directory / "loona.local.toml"
         pin = "0" * 64
@@ -17,8 +17,7 @@ class NativePanelTest(unittest.TestCase):
             '[account]\nuser_id = 123\nhost = "account.example"\nguide = 50\n',
             encoding="utf-8",
         )
-        with (patch("loona_api.client_sdk", side_effect=AssertionError("legacy SDK requested")),
-              patch("loona_status.prepare_connection") as prepare,
+        with (patch("loona_status.prepare_connection") as prepare,
               patch("loona_pilot_panel.Pilot") as pilot,
               patch("loona_api.uvicorn.run") as serve):
             self.assertEqual(main(["serve", "--config", str(path)]), 0)

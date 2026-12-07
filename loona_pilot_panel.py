@@ -1,32 +1,24 @@
 """Lokalny panel do pojedynczych prób ruchu Loony."""
 
-import argparse
 from collections import deque
-from contextlib import ExitStack, suppress
+from contextlib import suppress
 from datetime import datetime
-from functools import partial
 import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from queue import Empty, Full, Queue
+from queue import Empty, Queue
 import socket
-import subprocess
-import tempfile
 import threading
 import time
-from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from loona_native_lan import (MOVEMENTS, PILOT_MODE, PILOT_POSE, PILOT_SPEED, PROFILE, PULSE_SECONDS,
                               Reader, authenticate, protocol)
-from loona_webrtc import CameraSession, PAGE as MEDIA_PAGE, Video, chrome_path, wrtc
+from loona_webrtc import CameraSession, Video, wrtc
 
 
-PAGE = Path(__file__).with_name("loona_pilot_panel.html")
 PANEL_TIMEOUT = 30
 READINGS_INTERVAL = 15
 OPERATIONS_LIMIT = 150
-SIGNAL_LIMIT = 65536
 PRESET_ACTIONS = {
     "make-a-face": (21, "Zrób minę", 5),
     "shy": (20, "Zawstydzenie", 5),
@@ -667,125 +659,3 @@ class Pilot:
                 self.submit_interrupt("close")
         if worker:
             worker.join(timeout=15)
-
-
-class PanelHandler(BaseHTTPRequestHandler):
-    def respond(self, status, content, payload, *, frame=False):
-        self.send_response(status)
-        self.send_header("Content-Type", content)
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "SAMEORIGIN" if frame else "DENY")
-        self.end_headers()
-        with suppress(OSError):
-            self.wfile.write(payload)
-
-    def json_response(self, status, data):
-        self.respond(status, "application/json; charset=utf-8", json.dumps(data).encode("utf-8"))
-
-    def do_GET(self):
-        if self.headers.get("Host") != self.server.authority:
-            return self.send_error(403)
-        if self.path == "/":
-            return self.respond(200, "text/html; charset=utf-8", self.server.page)
-        if self.path == "/api/status":
-            return self.json_response(200, self.server.pilot.status())
-        target = urlsplit(self.path)
-        if target.path in ("/media/", "/media/events"):
-            media = self.server.pilot.get_media(parse_qs(target.query).get("peer", [None])[0])
-            if not media:
-                return self.send_error(410)
-            if target.path == "/media/":
-                return self.respond(200, "text/html; charset=utf-8", self.server.media_page, frame=True)
-            try:
-                event = media.to_browser.get(timeout=1)
-            except Empty:
-                event = None
-            return self.json_response(200, event)
-        self.send_error(404)
-
-    def signal_media(self, peer, message):
-        media = self.server.pilot.get_media(peer)
-        if media is None:
-            return self.send_error(410)
-        kind = message.get("type")
-        if (kind not in ("offer", "ice", "log", "error", "connected", "disconnected", "closed")
-                or (kind == "offer" and not isinstance(message.get("sdp"), str))
-                or (kind == "ice" and not isinstance(message.get("ice"), dict))):
-            return self.send_error(400)
-        try:
-            media.to_robot.put_nowait(message)
-        except Full:
-            return self.send_error(429)
-        return self.json_response(202, {"accepted": True})
-
-    def do_POST(self):
-        if (self.headers.get("Host") != self.server.authority
-                or self.headers.get("Origin") != f"http://{self.server.authority}"):
-            return self.send_error(403)
-        target = urlsplit(self.path)
-        if target.path not in ("/api/action", "/media/signal"):
-            return self.send_error(404)
-        if self.headers.get_content_type() != "application/json":
-            return self.send_error(415)
-        self.connection.settimeout(2)
-        try:
-            length = int(self.headers.get("Content-Length", 0))
-            limit = SIGNAL_LIMIT if target.path == "/media/signal" else 2048
-            if not 0 < length <= limit:
-                return self.send_error(413)
-            message = json.loads(self.rfile.read(length))
-            if not isinstance(message, dict):
-                raise ValueError("Oczekiwano obiektu JSON.")
-            if target.path == "/media/signal":
-                return self.signal_media(parse_qs(target.query).get("peer", [None])[0], message)
-            if not isinstance(message.get("action"), str):
-                raise ValueError("Podaj akcję.")
-            self.server.pilot.submit(message["action"], message)
-        except ValueError as error:
-            return self.json_response(409, {"error": str(error)})
-        except OSError:
-            return
-        self.json_response(202, {"accepted": True})
-
-    def log_message(self, _format, *args):
-        pass
-
-
-def main():
-    from loona_lan import Reader as LegacyReader
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", required=True)
-    parser.add_argument("--fingerprint", required=True, help="Odcisk SHA-256 certyfikatu robota.")
-    parser.add_argument("--port", type=int, default=8768)
-    parser.add_argument("--open-browser", action="store_true",
-                        help="Otwórz panel w Chrome lub Edge z lokalnymi kandydatami WebRTC.")
-    args = parser.parse_args()
-    pilot = Pilot(args.host, reader_factory=partial(LegacyReader, fingerprint=args.fingerprint))
-    with ThreadingHTTPServer(("127.0.0.1", args.port), PanelHandler) as server, ExitStack() as stack:
-        server.authority = f"127.0.0.1:{server.server_port}"
-        server.pilot = pilot
-        server.page = PAGE.read_bytes()
-        server.media_page = MEDIA_PAGE.read_bytes()
-        url = f"http://{server.authority}/"
-        print(f"Panel Loony · {url}", flush=True)
-        if args.open_browser:
-            profile = stack.enter_context(tempfile.TemporaryDirectory(
-                prefix="loona-panel-chrome-", ignore_cleanup_errors=True))
-            browser = stack.enter_context(subprocess.Popen([
-                str(chrome_path()), f"--user-data-dir={profile}", "--no-first-run",
-                "--disable-features=WebRtcHideLocalIpsWithMdns", url,
-            ]))
-            stack.callback(lambda: browser.terminate() if browser.poll() is None else None)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            pilot.close()
-
-
-if __name__ == "__main__":
-    main()

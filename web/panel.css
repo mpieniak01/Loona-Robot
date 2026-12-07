@@ -91,15 +91,6 @@ button, select { touch-action: manipulation; }
 .view-settings { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
 #theme { min-height: 36px; padding: 5px 8px; }
 #language { min-height: 36px; padding: 5px 8px; }
-.setup-card { margin-bottom: 16px; }
-.setup-card summary { cursor: pointer; padding: 14px 17px; font-weight: 650; }
-#setup-form, .setup-credentials { display: grid; justify-items: start; gap: 8px; }
-#setup-form input:not([type=checkbox]) {
-  font: inherit; max-width: 100%; padding: 8px; border: 1px solid var(--border);
-  border-radius: 8px; color: var(--text); background: var(--surface);
-}
-.setup-check { display: inline-flex; gap: 7px; align-items: baseline; }
-#setup-fingerprint { overflow-wrap: anywhere; max-width: 100%; }
 .docs-link {
   max-width: 14rem;
   padding-block: 9px;

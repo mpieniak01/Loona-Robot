@@ -253,9 +253,13 @@ def chrome_path():
 
 
 def run(args):
-    # Keep the older standalone receiver on its original setup. The API panel
-    # supplies the LAN connection directly to CameraSession.
-    from loona_lan import PROFILE, Reader, authenticate
+    from loona_native_lan import Reader, authenticate
+    from loona_status import configured_profile, configured_tls, load_config, prepare_connection
+
+    host, pin, config = load_config(args.config)
+    profile = configured_profile(args.config, config)
+    tls_files = configured_tls(args.config, config)
+    prepare_connection(host, pin, profile, **tls_files)
 
     video = Video()
     browser = ThreadingHTTPServer(("127.0.0.1", 0), BrowserHandler)
@@ -277,11 +281,11 @@ def run(args):
             try:
                 if browser.to_robot.get(timeout=12).get("type") != "hello":
                     raise ConnectionError("Brak potwierdzenia uruchomienia strony lokalnej.")
-                robot = Reader(args.host, auto_auth=False, fingerprint=args.fingerprint)
+                robot = Reader(host, fingerprint=pin, tls=tls_files)
                 with socket.create_connection((robot.host, robot.port), timeout=4) as raw:
                     with robot._ssl_context().wrap_socket(raw, server_hostname=robot.host) as tls:
                         robot.open_reader(tls)
-                        authenticate(robot, json.loads(PROFILE.read_text(encoding="utf-8")))
+                        authenticate(robot, profile)
                         session = CameraSession(robot, browser)
                         try:
                             session.start()
@@ -301,8 +305,7 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", required=True)
-    parser.add_argument("--fingerprint", required=True, help="Odcisk SHA-256 certyfikatu robota.")
+    parser.add_argument("--config", type=Path, default=PAGE.with_name("loona.local.toml"))
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--chrome", type=Path)

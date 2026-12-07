@@ -10,11 +10,11 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $private = $tracked | Where-Object {
         $_ -match '(^|/)(\.venv(?:-audit)?/|\.env(?:\.|$)|loona\.local\.toml$|account\.json$|login-result\.txt$)' -or
-        $_ -match '\.(pem|key|p12|pfx|crt|der|pcap|pcapng|apk)$'
+        $_ -match '\.(pem|key|p12|pfx|crt|cer|der|pcap|pcapng|apk)$'
     }
     if ($private) { throw "Private files in Git: $($private -join ', ')" }
-    & git grep --cached -I -l -E '^-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----[[:space:]]*$' --
-    if ($LASTEXITCODE -eq 0) { throw 'Private key marker in tracked files.' }
+    & git grep --cached -I -l -E '^-----BEGIN (([A-Z0-9 ]+ )?PRIVATE KEY|CERTIFICATE)-----[[:space:]]*$' --
+    if ($LASTEXITCODE -eq 0) { throw 'TLS material marker in tracked files.' }
     if ($LASTEXITCODE -ne 1) { exit $LASTEXITCODE }
 
     & .\start.ps1 -InstallOnly
