@@ -30,6 +30,7 @@ from loona_status import configured_profile_path, configured_tls
 
 ROOT = Path(__file__).resolve().parent
 API = "/api/v1"
+PANEL_PORT = 8780
 MAX_JPEG_BYTES = 512 * 1024
 BOUNDARY = "loona-frame"
 Direction = Literal["forward", "backward", "left", "right"]
@@ -607,11 +608,9 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     serve = commands.add_parser("serve", help="Uruchom lokalny panel i API")
     serve.add_argument("--config", type=Path, default=ROOT / "loona.local.toml")
-    serve.add_argument("--port", type=int, default=8771)
     serve.add_argument("--open-browser", action="store_true")
     configure = commands.add_parser("setup", help="Configure account and device in the terminal")
     configure.add_argument("--config", type=Path, default=ROOT / "loona.local.toml")
-    configure.add_argument("--port", type=int, default=8771)
     configure.add_argument("--lang", choices=("pl", "en"), default="pl")
     configure.add_argument("--open-browser", action="store_true")
     fingerprint = commands.add_parser("fingerprint", help="Odczytaj odcisk certyfikatu własnej Loony")
@@ -647,13 +646,11 @@ def main(argv=None):
             print(fingerprint_for(verify_host(args.host), configured_tls(args.config, config)))
             return 0
 
-        if not 1 <= args.port <= 65535:
-            parser.error("Port musi należeć do zakresu 1–65535.")
         host, pin = device_settings(config)
         setup = Setup(args.config, config, host=host, pin=pin)
         if args.command == "setup":
             setup_terminal(setup, args.lang)
-        url = f"http://127.0.0.1:{args.port}/"
+        url = f"http://127.0.0.1:{PANEL_PORT}/"
         browser_url = f"{url}?lang={args.lang}" if args.command == "setup" else url
         with ExitStack() as stack:
             if args.open_browser:
@@ -673,7 +670,7 @@ def main(argv=None):
                 ]))
                 stack.callback(lambda: browser.terminate() if browser.poll() is None else None)
             print(f"Panel Loona · {url}\nDokumentacja API · {url}docs", flush=True)
-            uvicorn.run(create_app(setup, setup), host="127.0.0.1", port=args.port, access_log=False,
+            uvicorn.run(create_app(setup, setup), host="127.0.0.1", port=PANEL_PORT, access_log=False,
                         proxy_headers=False,
                         timeout_graceful_shutdown=5)
     except (OSError, ValueError, EOFError) as error:

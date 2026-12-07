@@ -30,6 +30,8 @@ class NativePanelTest(unittest.TestCase):
               patch("loona_api.uvicorn.run") as serve):
             self.assertEqual(main(["serve", "--config", str(path)]), 0)
         pilot.assert_called_once()
+        self.assertEqual(serve.call_args.kwargs["host"], "127.0.0.1")
+        self.assertEqual(serve.call_args.kwargs["port"], 8780)
         reader_factory = pilot.call_args.kwargs["reader_factory"]
         self.assertEqual(reader_factory.func.__module__, "loona_native_lan")
         self.assertEqual(reader_factory.keywords["fingerprint"], pin)

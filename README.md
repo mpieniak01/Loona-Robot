@@ -74,7 +74,7 @@ Open the Windows user directory by entering `%LOCALAPPDATA%\LoonaRobot` in File 
 .\start.ps1
 ```
 
-The launcher opens the panel at `http://127.0.0.1:8771/`. Use `-NoBrowser` to run the service alone, `-Port 8780` for another port, or `-Config PATH` for another local TOML file. With `-InstallOnly`, the launcher prepares the Python environment. Select **English** in the header to change the interface language. Press Ctrl+C in the terminal to stop the service.
+The launcher opens the panel at [http://127.0.0.1:8780/](http://127.0.0.1:8780/). The panel and API share port `8780`. Use `-NoBrowser` to start the service without opening a browser, or `-Config PATH` for a different local TOML file. With `-InstallOnly`, the launcher prepares the Python environment. Select **English** in the header to change the interface language. Press Ctrl+C in the terminal to stop the service.
 
 If Windows policy blocks the PowerShell script, run these commands from the same folder.
 
@@ -102,7 +102,7 @@ Open a pilot session to drive the robot or start the camera. Confirm there is cl
 The panel provides a local API reference at `/docs` and its OpenAPI 3.1 schema at `/openapi.json`. Commands under `/api/v1` return `202 Accepted` and a `Location` header for the operation status. A successful send describes the protocol operation. The operator verifies physical movement.
 
 ```powershell
-$loonaApi = 'http://127.0.0.1:8771/api/v1'
+$loonaApi = 'http://127.0.0.1:8780/api/v1'
 Invoke-RestMethod "$loonaApi/capabilities"
 $read = Invoke-RestMethod -Method Post "$loonaApi/status/refresh"
 Invoke-RestMethod "$loonaApi/operations/$($read.id)"

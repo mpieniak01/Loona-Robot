@@ -75,7 +75,7 @@ Wpisz `%LOCALAPPDATA%\LoonaRobot` w pasku adresu Eksploratora plików. Domyśln�
 .\start.ps1
 ```
 
-Skrypt otwiera panel pod adresem `http://127.0.0.1:8771/`. Użyj `-NoBrowser`, aby uruchomić samą usługę, `-Port 8780` dla innego portu lub `-Config ŚCIEŻKA` dla innego lokalnego pliku TOML. Opcja `-InstallOnly` przygotowuje środowisko Pythona. Język wybierzesz w nagłówku panelu. Usługę zatrzymasz przez Ctrl+C w terminalu.
+Skrypt otwiera panel pod adresem [http://127.0.0.1:8780/](http://127.0.0.1:8780/). Panel i API działają na tym samym porcie `8780`. Użyj `-NoBrowser`, aby uruchomić usługę bez otwierania przeglądarki, lub `-Config ŚCIEŻKA`, aby wskazać inny plik TOML. Opcja `-InstallOnly` przygotowuje środowisko Pythona. Język wybierzesz w nagłówku panelu. Usługę zatrzymasz przez Ctrl+C w terminalu.
 
 Jeśli zasady Windows blokują skrypt PowerShell, wykonaj te polecenia z tego samego katalogu.
 
@@ -103,7 +103,7 @@ Otwórz sesję pilota, aby sterować robotem lub uruchomić kamerę. Przed jazd�
 Lokalna dokumentacja jest pod `/docs`, a specyfikacja OpenAPI 3.1 pod `/openapi.json`. Błędy mają format `application/problem+json`. Polecenia asynchroniczne zwracają `202 Accepted` oraz nagłówek `Location` prowadzący do stanu operacji. [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-202-accepted) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)
 
 ```powershell
-$loonaApi = 'http://127.0.0.1:8771/api/v1'
+$loonaApi = 'http://127.0.0.1:8780/api/v1'
 Invoke-RestMethod "$loonaApi/capabilities"
 $read = Invoke-RestMethod -Method Post "$loonaApi/status/refresh"
 Invoke-RestMethod "$loonaApi/operations/$($read.id)"
