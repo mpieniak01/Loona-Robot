@@ -130,6 +130,11 @@ const selectedLanguage = new URLSearchParams(location.search).get("lang");
 if (selectedLanguage === "en" || selectedLanguage === "pl") loonaLanguage = selectedLanguage;
 function tr(text) { return loonaLanguage === "en" ? (LOONA_EN[text] ?? LOONA_EN[text.trim()] ?? text) : text; }
 const ROBOT_EN = Object.entries({
+  "Brak aktualnej zgody na ruch. Odśwież stan i ponownie wybierz kierunek.": "Motion authorization expired. Refresh the status and select a direction again.",
+  "Wygasła zgoda na ruch lub zmieniła się sesja.": "Motion authorization expired or the session changed.",
+  "Nie uruchomiono nadzoru STOP.": "Could not start the STOP watchdog.",
+  "Anulowano rozpoczęcie ruchu.": "Motion start cancelled.",
+  "Wysłano polecenie ruchu.": "Movement command sent.",
   "Otwieranie sesji pilota": "Opening pilot session", "Połączenie zamknięte": "Connection closed",
   "Loona potwierdziła sesję pilota": "Loona confirmed the pilot session",
   "Obserwacja operatora": "Operator observation", "Sesja przerwana": "Session interrupted",

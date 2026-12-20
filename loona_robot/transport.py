@@ -6,7 +6,7 @@ import json
 import struct
 import os
 from pathlib import Path
-import select
+import selectors
 import ssl
 import threading
 import time
@@ -142,8 +142,11 @@ class Reader:
             if isinstance(stream, ssl.SSLSocket):
                 with self._io_lock:
                     buffered = stream.pending()
-                if not buffered and not select.select([stream], [], [], wait)[0]:
-                    continue
+                if not buffered:
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(stream, selectors.EVENT_READ)
+                        if not selector.select(wait):
+                            continue
                 wait = min(wait, 0.005)
             with self._io_lock:
                 previous_timeout = stream.gettimeout()

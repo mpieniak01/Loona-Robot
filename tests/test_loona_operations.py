@@ -36,6 +36,15 @@ class OperationTest(unittest.TestCase):
     def movement(self):
         return {"observed_ready": True, "movement_token": self.pilot.status(touch=False)["movement_token"]}
 
+    def test_expired_request_preserves_fresh_token(self):
+        expired = self.movement()
+        self.now += 1.4
+        fresh = self.movement()
+        self.now += 0.11
+        with self.assertRaises(ValueError):
+            self.pilot.submit("forward-stop", expired)
+        self.assertEqual(self.pilot.submit("forward-stop", fresh)["state"], "queued")
+
     def test_stopped_intent_cannot_be_replayed(self):
         intent = self.movement()
         self.pilot.submit("stop", {})
@@ -55,7 +64,7 @@ class OperationTest(unittest.TestCase):
         self.assertEqual(self.pilot.operation(move["id"])["state"], "cancelled")
 
     def test_watchdog_start_failure_does_not_send_a_movement(self):
-        move = self.pilot.submit("forward-stop", self.movement())
+        move = self.pilot.submit("turn-stop", self.movement())
         self.robot.receive_until = lambda *_: setattr(self, "now", self.now + 31)
         with patch("threading.Thread.start", side_effect=RuntimeError("test")):
             self.pilot.drive_session(self.robot)

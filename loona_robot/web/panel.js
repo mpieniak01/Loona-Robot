@@ -319,6 +319,9 @@ async function execute(key, operation) {
   render();
   try {
     const accepted = await operation();
+    // Discard any poll started before the pilot accepted this command.
+    if (statusRequest) await statusRequest;
+    if (state) state.movement_token = null;
     await loadStatus();
     void observeOperation(accepted, revision);
     return true;

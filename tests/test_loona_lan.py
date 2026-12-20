@@ -140,12 +140,13 @@ class LanTest(unittest.TestCase):
         def idle(*_):
             self.assertTrue(stopped.wait(1.5), "TLS wait blocked the watchdog")
             pilot.submit("close", {})
-            return [], [], []
+            return []
 
         stream.sendall.side_effect = send
         token = pilot.status(touch=False)["movement_token"]
         pilot.submit("forward-stop", {"observed_ready": True, "movement_token": token})
-        with patch("select.select", side_effect=idle):
+        with patch("selectors.DefaultSelector") as factory:
+            factory.return_value.__enter__.return_value.select.side_effect = idle
             pilot.drive_session(robot)
         self.assertEqual(len(self.drive_frames()), 2)
         self.assertEqual(self.drive_frames()[-1], self.protocol.ints32(100, 0, 0, 400, 400, 1200, 1200))

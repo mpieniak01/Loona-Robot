@@ -170,10 +170,11 @@ class Pilot:
         now = time.monotonic()
         for value, session, expiry in self._tokens:
             if value == token and session == self.session_operation:
-                self._tokens.clear()
-                self._movement_session = session
-                self._movement_until = min(expiry, submitted + MOVEMENT_QUEUE_SECONDS)
-                if now < self._movement_until and not self._drive_failed:
+                until = min(expiry, submitted + MOVEMENT_QUEUE_SECONDS)
+                if now < until and not self._drive_failed:
+                    self._tokens.clear()
+                    self._movement_session = session
+                    self._movement_until = until
                     return
                 break
         raise ValueError("Brak aktualnej zgody na ruch. Odśwież stan i ponownie wybierz kierunek.")
@@ -682,6 +683,7 @@ class Pilot:
                 threading.Thread(target=self._watch_pulse, args=(robot, pulse),
                                  name="loona-stop", daemon=True).start()
             except RuntimeError as error:
+                turn_steps.clear()
                 self.moving = False
                 self.set_operation(command, "failed", f"Nie uruchomiono nadzoru STOP. {error}")
                 return 0.0
