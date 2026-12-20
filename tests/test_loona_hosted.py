@@ -38,7 +38,11 @@ class HostedRouterTest(unittest.TestCase):
                     if route.path == path and method in route.methods)
 
     def test_status_is_passive_and_configuration_exposes_only_readiness(self):
-        self.endpoint("GET", "/api/loona/v1/status")()
+        from fastapi import Response
+
+        response = Response()
+        self.endpoint("GET", "/api/loona/v1/status")(response)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.controller.status.assert_called_once_with(touch=False)
         self.assertEqual(self.endpoint("GET", "/api/loona/v1/configuration")(), {"configured": False})
         self.assertNotIn("/api/loona/v1/setup", self.app.openapi()["paths"])

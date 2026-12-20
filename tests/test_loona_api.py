@@ -211,7 +211,7 @@ class ApiContractTest(unittest.TestCase):
         cases = (
             ("POST", "/status/refresh", None, "read-state"),
             ("POST", "/pilot", None, "open"),
-            ("POST", "/movements", {"direction": "left", "operator_ready": True},
+            ("POST", "/movements", {"direction": "left", "operator_ready": True, "movement_token": "a" * 36},
              "opposite-turn-stop"),
             ("POST", "/actions", {"action": "raise-head", "operator_ready": True}, "raise-head"),
             ("POST", "/actions", {"action": "lower-head", "operator_ready": True}, "lower-head"),
@@ -246,7 +246,7 @@ class ApiContractTest(unittest.TestCase):
             {"direction": "left", "operator_ready": True, "speed": 100},
         ):
             with self.subTest(data=data):
-                self.assert_problem(self.request("POST", ROOT + "/movements", data), 422)
+                self.assert_problem(self.request("POST", ROOT + "/movements", {**data, "movement_token": "a" * 36}), 422)
         self.assertEqual(self.pilot.calls, [])
 
     def test_session_conflict_and_unknown_operation_return_problem_details(self):

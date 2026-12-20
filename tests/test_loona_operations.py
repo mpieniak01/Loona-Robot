@@ -29,11 +29,50 @@ class OperationTest(unittest.TestCase):
         self.enterContext(patch.object(panel.time, "monotonic", lambda: self.now))
         self.pilot = panel.Pilot("127.0.0.1")
         self.pilot.phase = "active"
+        self.pilot.session_operation = "test"
         self.pilot.mode = panel.PILOT_MODE
         self.robot = Robot(panel.PILOT_MODE)
 
+    def movement(self):
+        return {"observed_ready": True, "movement_token": self.pilot.status(touch=False)["movement_token"]}
+
+    def test_expired_request_preserves_fresh_token(self):
+        expired = self.movement()
+        self.now += 1.4
+        fresh = self.movement()
+        self.now += 0.11
+        with self.assertRaises(ValueError):
+            self.pilot.submit("forward-stop", expired)
+        self.assertEqual(self.pilot.submit("forward-stop", fresh)["state"], "queued")
+
+    def test_stopped_intent_cannot_be_replayed(self):
+        intent = self.movement()
+        self.pilot.submit("stop", {})
+        self.pilot.pending = None
+        with self.assertRaisesRegex(ValueError, "zgody"):
+            self.pilot.submit("forward-stop", intent)
+        self.assertEqual(self.robot.frames, [])
+
+    def test_movement_expiry_includes_time_spent_in_queue(self):
+        intent = self.movement()
+        self.now += 1.4
+        move = self.pilot.submit("forward-stop", intent)
+        self.now += 0.11
+        self.robot.receive_until = lambda *_: setattr(self, "now", self.now + 31)
+        self.pilot.drive_session(self.robot)
+        self.assertEqual(self.robot.frames, [])
+        self.assertEqual(self.pilot.operation(move["id"])["state"], "cancelled")
+
+    def test_watchdog_start_failure_does_not_send_a_movement(self):
+        move = self.pilot.submit("turn-stop", self.movement())
+        self.robot.receive_until = lambda *_: setattr(self, "now", self.now + 31)
+        with patch("threading.Thread.start", side_effect=RuntimeError("test")):
+            self.pilot.drive_session(self.robot)
+        self.assertEqual(self.robot.frames, [])
+        self.assertEqual(self.pilot.operation(move["id"])["state"], "failed")
+
     def test_stop_cancels_queued_motion_and_sends_only_stop(self):
-        travel = self.pilot.submit("turn-stop", {"observed_ready": True})
+        travel = self.pilot.submit("turn-stop", self.movement())
         stop = self.pilot.submit("stop", {})
         self.assertEqual(self.pilot.operation(travel["id"])["state"], "cancelled")
         self.assertEqual(self.pilot.submit("stop", {}), stop)
@@ -49,7 +88,7 @@ class OperationTest(unittest.TestCase):
         self.assertEqual(self.pilot.status()["drive_state"], "stop_sent")
 
     def test_motion_reports_send_then_protocol_level_completion(self):
-        motion = self.pilot.submit("forward-stop", {"observed_ready": True})
+        motion = self.pilot.submit("forward-stop", self.movement())
         states = []
 
         def receive(_matches, wait):
@@ -66,7 +105,7 @@ class OperationTest(unittest.TestCase):
         self.assertEqual(self.robot.frames, [(270, None), (None, None)])
 
     def test_transport_loss_reports_unknown_drive(self):
-        motion = self.pilot.submit("forward-stop", {"observed_ready": True})
+        motion = self.pilot.submit("forward-stop", self.movement())
 
         def receive(_matches, _wait):
             raise ConnectionError("Testowe zerwanie połączenia.")
@@ -157,7 +196,7 @@ class OperationTest(unittest.TestCase):
 
     def test_heartbeat_cannot_extend_a_session_after_the_timeout_decision(self):
         self.pilot.session_operation = "owner"
-        self.pilot.submit("forward-stop", {"observed_ready": True})
+        self.pilot.submit("forward-stop", self.movement())
         steer = self.robot.steer
         results = []
 

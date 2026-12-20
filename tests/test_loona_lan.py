@@ -97,8 +97,9 @@ class LanTest(unittest.TestCase):
         movement = p.ints32(100, 40, 270, 400, 400, 1200, 1200)
 
         def start_moving(robot):
+            pilot.session_operation = "test"
             pilot.mode = robot.mode
-            pilot.submit("forward-stop", {"observed_ready": True})
+            pilot.submit("forward-stop", {"observed_ready": True, "movement_token": pilot.status(touch=False)["movement_token"]})
             drive(robot)
 
         def reply(size):
@@ -118,6 +119,38 @@ class LanTest(unittest.TestCase):
             p.ints32(2, 0),
         ])
 
+    def test_watchdog_writes_during_idle_tls_wait(self):
+        import ssl
+        from threading import Event
+        from unittest.mock import Mock
+
+        robot = self.authenticated_reader()
+        pilot = self.pilot()
+        pilot.phase, pilot.mode, pilot.session_operation = "active", self.lan.PILOT_MODE, "test"
+        robot.mode, robot.posture = pilot.mode, 50000
+        stream = robot._stream = Mock(spec=ssl.SSLSocket)
+        stream.pending.return_value = 0
+        stopped = Event()
+
+        def send(data):
+            self.tls.sendall(data)
+            if len(self.drive_frames()) == 2:
+                stopped.set()
+
+        def idle(*_):
+            self.assertTrue(stopped.wait(1.5), "TLS wait blocked the watchdog")
+            pilot.submit("close", {})
+            return []
+
+        stream.sendall.side_effect = send
+        token = pilot.status(touch=False)["movement_token"]
+        pilot.submit("forward-stop", {"observed_ready": True, "movement_token": token})
+        with patch("selectors.DefaultSelector") as factory:
+            factory.return_value.__enter__.return_value.select.side_effect = idle
+            pilot.drive_session(robot)
+        self.assertEqual(len(self.drive_frames()), 2)
+        self.assertEqual(self.drive_frames()[-1], self.protocol.ints32(100, 0, 0, 400, 400, 1200, 1200))
+
     def test_refused_pilot_does_not_send_turn(self):
         self.join_result = 1
         robot = self.authenticated_reader()
@@ -134,6 +167,7 @@ class LanTest(unittest.TestCase):
                 robot.mode, robot.posture = self.lan.PILOT_MODE, 50000
                 pilot = self.pilot()
                 pilot.phase, pilot.mode = "active", robot.mode
+                pilot.session_operation = "test"
                 now = 0.0
                 stop_at = None
 
@@ -144,7 +178,7 @@ class LanTest(unittest.TestCase):
                         pilot.submit("close", {})
                     now += delay
 
-                pilot.submit(command, {"observed_ready": True})
+                pilot.submit(command, {"observed_ready": True, "movement_token": pilot.status(touch=False)["movement_token"]})
                 with (patch.object(self.panel.time, "monotonic", lambda: now),
                       patch.object(robot, "receive_until", side_effect=receive)):
                     pilot.drive_session(robot)
@@ -161,6 +195,7 @@ class LanTest(unittest.TestCase):
         pilot = self.pilot()
         pilot.phase, pilot.mode, pilot.posture = "active", robot.mode, robot.posture
         now = 0.0
+        pilot.session_operation = "test"
         raised = pilot.submit("raise-head", {"observed_ready": True})
         lowered = None
 
@@ -171,7 +206,7 @@ class LanTest(unittest.TestCase):
                 lowered = pilot.submit("lower-head", {"observed_ready": True})
             elif len(self.drive_frames()) == 2 and pilot.operation(lowered["id"])["state"] == "completed":
                 if not pilot.moving and pilot.pending is None:
-                    pilot.submit("forward-stop", {"observed_ready": True})
+                    pilot.submit("forward-stop", {"observed_ready": True, "movement_token": pilot.status(touch=False)["movement_token"]})
             elif len(self.drive_frames()) >= 4:
                 pilot.submit("close", {})
 
@@ -293,6 +328,7 @@ class LanTest(unittest.TestCase):
                 with patch.object(self.lan.time, "monotonic", lambda: now):
                     pilot = self.pilot()
                     pilot.phase = "active"
+                    pilot.session_operation = "test"
                     pilot.mode = self.lan.PILOT_MODE
                     robot = self.authenticated_reader()
                     robot.mode = self.lan.PILOT_MODE
@@ -311,7 +347,7 @@ class LanTest(unittest.TestCase):
                         elif len(sent_at) == len(samples):
                             pilot.submit("close", {})
 
-                    pilot.submit(action, {"observed_ready": True})
+                    pilot.submit(action, {"observed_ready": True, "movement_token": pilot.status(touch=False)["movement_token"]})
                     with (patch.object(robot, "receive_until", side_effect=receive),
                           patch.object(self.tls, "sendall", side_effect=send)):
                         pilot.drive_session(robot)

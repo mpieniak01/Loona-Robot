@@ -199,7 +199,7 @@ function render() {
     tr("Stan kół nieznany"));
   for (const button of axes) {
     button.disabled = !actualPilot || !checked || !!busy || folded ||
-      !capabilities?.movements?.includes(button.dataset.direction);
+      !state?.movement_token || !capabilities?.movements?.includes(button.dataset.direction);
   }
   for (const button of byId("presets").querySelectorAll("button")) {
     button.disabled = !actualPilot || !checked || !!busy || folded;
@@ -319,6 +319,9 @@ async function execute(key, operation) {
   render();
   try {
     const accepted = await operation();
+    // Discard any poll started before the pilot accepted this command.
+    if (statusRequest) await statusRequest;
+    if (state) state.movement_token = null;
     await loadStatus();
     void observeOperation(accepted, revision);
     return true;
@@ -516,7 +519,7 @@ brightness.onchange = async () => {
 };
 for (const button of axes) {
   button.onclick = () => execute("command", () => request("/movements", "POST", {
-    direction: button.dataset.direction, operator_ready: ready.checked,
+    direction: button.dataset.direction, operator_ready: ready.checked, movement_token: state.movement_token,
   }));
 }
 for (const input of poseInputs) {

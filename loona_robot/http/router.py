@@ -187,8 +187,9 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
             return Response(status_code=204)
 
     @router.get("/status", response_model=Status, tags=["Stan"])
-    def get_status():
+    def get_status(response: Response):
         """Aktualna sesja, stan napędu oraz ostatni odczyt urządzenia."""
+        response.headers["Cache-Control"] = "no-store"
         return pilot.status(touch=not passive_status)
 
     @router.get("/capabilities", response_model=Capabilities, tags=["Stan"])
@@ -222,7 +223,8 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
     @router.post("/movements", **COMMAND, tags=["Pilot"])
     def move(body: Movement, response: Response):
         """Wykonaj krótki ruch w wybranym kierunku z osobnym STOP."""
-        return submit(MOVEMENT_COMMANDS[body.direction], response, observed_ready=body.operator_ready)
+        return submit(MOVEMENT_COMMANDS[body.direction], response, observed_ready=body.operator_ready,
+                      movement_token=body.movement_token)
 
     @router.post("/actions", **COMMAND, tags=["Pilot"])
     def action(body: Action, response: Response):

@@ -108,6 +108,8 @@ panel's mode transition still needs acceptance on the physical robot.
 
 The panel provides a local API reference at `/docs` and its OpenAPI 3.1 schema at `/openapi.json`. Commands under `/api/v1` return `202 Accepted` and a `Location` header for the operation status. A successful send describes the protocol operation. The operator verifies physical movement.
 
+For a wheel pulse, include the latest non-null `movement_token` from `GET /api/v1/status` in `POST /api/v1/movements` with `direction` and `operator_ready: true`. The current session issues the token for up to 1.5 seconds. The first accepted pulse, STOP or close invalidates every outstanding token. The first wheel command must also start within 350 ms of submission to the pilot. Never retry a movement automatically. A separate thread attempts STOP on the same connection at the end of the pulse. Process failure, transport loss or a blocked write can prevent delivery.
+
 ```powershell
 $loonaApi = 'http://127.0.0.1:8780/api/v1'
 Invoke-RestMethod "$loonaApi/capabilities"
