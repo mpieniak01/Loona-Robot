@@ -125,6 +125,8 @@ Dla impulsu kół przekaż ostatni dostępny `movement_token` z `GET /api/v1/sta
 
 To repozytorium udostępnia pakiet Pythona `loona-robot`. Dodatek `http` dostarcza wspólny router API i pliki Web Pilota. Venom ładuje pakiet do swojego backendu i tworzy jeden `LoonaController` dla robota. Kontroler wczytuje lokalną konfigurację, a sesję robota otwiera dopiero na żądanie.
 
+SDK 0.3.0 pozwala podczas nadzorowanej jazdy w Venom XR wysłać pozycję głowy (300–550 jednostek protokołu) razem z poleceniem dla kół. Przed każdą wysyłką pętla sesji sprawdza aktualny termin ważności ruchu. STOP zachowuje ostatnią wysłaną pozycję głowy i odrzuca oczekujące zmiany. Samodzielny panel zachowuje dotychczasowe krótkie ruchy. Jednoczesne sterowanie kołami i kamerą sprawdzono wyłącznie w symulacji.
+
 Wspólny router odrzuca zmianę stanu z obcej strony. Host nadal odpowiada za uprawnienia operatora i zachowanie pierwotnego adresu widocznego dla przeglądarki przy przekazywaniu żądań. Klienci terminalowi mogą pominąć nagłówek Origin.
 
 Samodzielny launcher używa tego samego kontrolera i Web Pilota na porcie `8780`. Służy do demonstracji albo niezależnej diagnostyki. Zakończ samodzielną usługę przed podłączeniem tego samego robota przez Venoma.
@@ -138,3 +140,5 @@ Samodzielny launcher używa tego samego kontrolera i Web Pilota na porcie `8780`
 Polecenie sprawdza pakiety, testy API i konfiguracji lokalnej, kontrakt OpenAPI, składnię JavaScript, jeśli jest dostępny Node.js, oraz obecność prywatnych plików i nagłówków kluczy PEM w Git. `-Audit` dodatkowo sprawdza zainstalowane pakiety w bazie znanych podatności przez `pip-audit`. Narzędzie audytu trafia do osobnego środowiska `.venv-audit`.
 
 Windows CI uruchamia te same kontrole jako **Windows tests and dependency audit**. Testy robota i protokołu mediów używają symulatorów. [Workflow CI](.github/workflows/ci.yml) · [Zakres audytu pip-audit](https://github.com/pypa/pip-audit)
+
+Ręczny STOP również zachowuje ostatnie pozycje głowy i uszu. Do ich zmiany służy panel pozycji.
