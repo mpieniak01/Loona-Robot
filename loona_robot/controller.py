@@ -18,6 +18,8 @@ from .blockly import DISPLAY_TIMEOUT, ProgramCancelled, display_archive, run_ear
 
 
 PANEL_TIMEOUT = 30
+MOVEMENT_TOKEN_SECONDS = 1.5
+MOVEMENT_QUEUE_SECONDS = 0.350
 BLOCKLY_ACTIONS = ("blockly-ear-lights", "blockly-display")
 READINGS_INTERVAL = 15
 BRIGHTNESS_MIN = 10
@@ -102,13 +104,29 @@ class PilotMedia(CameraSession):
         return self.error
 
 
+class _Pulse:
+    """One wheel impulse. Only the session loop may start another one."""
+
+    def __init__(self, deadline, operation):
+        self.deadline = deadline
+        self.operation = operation
+        self.interrupt = threading.Event()
+        self.stopped = False
+        self.error = None
+
+
 class Pilot:
     def __init__(self, host, *, reader_factory=None, profile_path=None, profile=None):
         self.host = host
         self.reader_factory = reader_factory
         self.profile_path = Path(profile_path) if profile_path is not None else None
         self.profile = profile
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
+        self._tokens = deque(maxlen=32)
+        self._movement_until = 0.0
+        self._movement_session = None
+        self._pulse = None
+        self._drive_failed = False
         self.phase = "idle"
         self.mode = self.posture = None
         self.drive_state = "unknown"
@@ -139,12 +157,34 @@ class Pilot:
             "message": message,
         })
 
+    def _movement_token(self, now):
+        if (not self.session_operation or self.phase != "active" or self.mode != PILOT_MODE or self.posture == 40000
+                or self.pending or self.moving or self.blockly_running or self._drive_failed
+                or self.session_expiring or self.closing_operation):
+            return None
+        token = str(uuid4())
+        self._tokens.append((token, self.session_operation, now + MOVEMENT_TOKEN_SECONDS))
+        return token
+
+    def _consume_movement(self, token, submitted):
+        now = time.monotonic()
+        for value, session, expiry in self._tokens:
+            if value == token and session == self.session_operation:
+                self._tokens.clear()
+                self._movement_session = session
+                self._movement_until = min(expiry, submitted + MOVEMENT_QUEUE_SECONDS)
+                if now < self._movement_until and not self._drive_failed:
+                    return
+                break
+        raise ValueError("Brak aktualnej zgody na ruch. Odśwież stan i ponownie wybierz kierunek.")
+
     def status(self, *, touch=True):
         with self.lock:
             now = time.monotonic()
             if touch:
                 self.last_seen = now
             return {"phase": self.phase, "mode": self.mode, "posture": self.posture,
+                    "movement_token": self._movement_token(now),
                     "busy": (self.moving or self.blockly_running or self.pending is not None
                              or self.closing_operation is not None),
                     "events": list(self.events),
@@ -206,6 +246,7 @@ class Pilot:
             self.readings_at = time.monotonic()
 
     def submit(self, action, message):
+        submitted = time.monotonic()
         archive = None
         if action == "blockly-display":
             archive = display_archive(message.get("content_type"), message.get("data"))
@@ -298,6 +339,8 @@ class Pilot:
                 return self.pending.copy()
             if message.get("observed_ready") is not True:
                 raise ValueError("Potwierdź gotowość robota i wolne miejsce.")
+            if action in MOVEMENTS:
+                self._consume_movement(message.get("movement_token"), submitted)
             if action == "pose":
                 axis = message.get("axis")
                 position = message.get("position")
@@ -313,6 +356,9 @@ class Pilot:
             return self.pending.copy()
 
     def submit_interrupt(self, action):
+        self._tokens.clear()
+        if self._pulse:
+            self._pulse.interrupt.set()
         if self.closing_operation is not None:
             return self.closing_operation
         if action == "stop" and self.pending and self.pending["action"] == "stop":
@@ -404,6 +450,8 @@ class Pilot:
                                        failure or "Sesja się zakończyła.")
                 self.phase = "idle"
                 self.session_operation = None
+                self._tokens.clear()
+                self._drive_failed = False
                 self.session_expiring = False
                 self.mode = self.posture = None
                 self.drive_state = "unknown"
@@ -574,6 +622,73 @@ class Pilot:
                 self.blockly_running = False
         progress(*outcome)
 
+    def _watch_pulse(self, robot, pulse):
+        pulse.interrupt.wait(max(0, pulse.deadline - time.monotonic()))
+        with self.lock:
+            if self._pulse is pulse:
+                self._stop_pulse(robot, pulse)
+
+    def _stop_pulse(self, robot, pulse):
+        # Both the watchdog and the normal loop enter here under the same lock.
+        if pulse.stopped:
+            return
+        pulse.stopped = True
+        pulse.interrupt.set()
+        try:
+            self.stop_wheels(robot)
+        except (OSError, ValueError, TypeError) as error:
+            pulse.error = error
+            self._drive_failed = True
+            self.drive_state = "unknown"
+            self.set_operation(pulse.operation, "failed", str(error))
+        finally:
+            # Stay busy until the session loop has discarded all turn samples.
+            self.moving = True
+
+    def _end_motion(self, robot, preset_running):
+        with self.lock:
+            pulse = self._pulse
+            if pulse is None:
+                self.stop_wheels(robot, cancel_action=preset_running)
+                return
+            self._stop_pulse(robot, pulse)
+            self._pulse = None
+            self.moving = False
+            if pulse.error:
+                raise pulse.error
+
+    def _start_pulse(self, robot, command, turn_steps):
+        action = command["action"]
+        angle, label, _ = MOVEMENTS[action]
+        with self.lock:
+            now = time.monotonic()
+            if (now >= self._movement_until or self._movement_session != self.session_operation
+                    or self.pending or self._drive_failed or robot.mode != PILOT_MODE
+                    or robot.posture == 40000 or now - self.last_seen > PANEL_TIMEOUT):
+                self.moving = False
+                self.set_operation(command, "cancelled", "Wygasła zgoda na ruch lub zmieniła się sesja.")
+                return 0.0
+            if action in TURN_PROFILES:
+                *steps, (duration, _, _) = TURN_PROFILES[action]
+                turn_steps.extend((now + offset / 1000, speed, direction)
+                                  for offset, speed, direction in steps)
+                deadline = now + duration / 1000
+                detail = f"sekwencja lewego joysticka · plan {duration} ms"
+            else:
+                deadline = now + PULSE_SECONDS
+                detail = f"prędkość {PILOT_SPEED} · kąt {angle} · plan {int(PULSE_SECONDS * 1000)} ms"
+            pulse = _Pulse(deadline, command)
+            try:
+                threading.Thread(target=self._watch_pulse, args=(robot, pulse),
+                                 name="loona-stop", daemon=True).start()
+            except RuntimeError as error:
+                self.moving = False
+                self.set_operation(command, "failed", f"Nie uruchomiono nadzoru STOP. {error}")
+                return 0.0
+            self._pulse = pulse
+            self.log(f"Rozpoczęto {label} · 100 · {detail}")
+            return deadline
+
     def drive_session(self, robot):
         deadline = 0.0
         turn_steps = deque()
@@ -637,6 +752,8 @@ class Pilot:
                     if brightness_change and now >= brightness_deadline:
                         self.set_operation(brightness_change, "failed", "Loona nie potwierdziła ustawienia jasności.")
                         brightness_change = None
+                    if interrupted:
+                        self._tokens.clear()
                     command, self.pending = self.pending, None
                     archive, self.pending_archive = self.pending_archive, None
                     action = command["action"] if command else None
@@ -644,13 +761,14 @@ class Pilot:
                     self.session_expiring = expired
                     start_move = ((action in MOVEMENTS or action in PRESET_ACTIONS)
                                   and not deadline and not interrupted and not expired)
-                    if start_move:
+                    if start_move or action in ("stop", "close"):
                         self.moving = True
+                    pulse_stopped = self._pulse is not None and self._pulse.stopped
                 stopping = action in ("stop", "close")
-                if deadline and (now >= deadline or interrupted or expired or stopping):
+                if deadline and (pulse_stopped or now >= deadline or interrupted or expired or stopping):
                     turn_steps.clear()
                     deadline = 0.0
-                    self.stop_wheels(robot, cancel_action=preset_running)
+                    self._end_motion(robot, preset_running)
                     with self.lock:
                         self.set_operation(travel, "cancelled" if stopping or interrupted or expired else "completed",
                                            "Wysłano osobną ramkę STOP.")
@@ -676,6 +794,7 @@ class Pilot:
                         self.set_operation(command, "failed", "Robot zmienił tryb lub pozycję. STOP nie został wysłany.")
                 if stopping:
                     with self.lock:
+                        self.moving = False
                         self.set_operation(standing, "cancelled", "Przerwano oczekiwanie na postawę.")
                         self.set_operation(refresh, "cancelled", "Przerwano odczyt stanu.")
                     standing = refresh = None
@@ -760,25 +879,13 @@ class Pilot:
                         self.set_operation(travel, "sent", f"Wysłano akcję {label}.")
                         self.log(f"Wysłano akcję {label} · 102/{number}")
                 elif start_move:
-                    angle, label, _ = MOVEMENTS[action]
-                    now = time.monotonic()
+                    deadline = self._start_pulse(robot, command, turn_steps)
+                    if not deadline:
+                        continue
                     travel = command
-                    if action in TURN_PROFILES:
-                        *steps, (duration, _, _) = TURN_PROFILES[action]
-                        deadline = now + duration / 1000
-                        turn_steps.extend((now + offset / 1000, speed, direction)
-                                          for offset, speed, direction in steps)
-                        detail = f"sekwencja lewego joysticka · plan {duration} ms"
-                    else:
-                        deadline = now + PULSE_SECONDS
-                        robot.steer(angle)
-                        with self.lock:
-                            self.drive_state = "moving"
-                            self.set_operation(travel, "sent", "Wysłano polecenie ruchu.")
-                        detail = (f"prędkość {PILOT_SPEED} · kąt {angle} · "
-                                  f"plan {int(PULSE_SECONDS * 1000)} ms")
-                    with self.lock:
-                        self.log(f"Rozpoczęto {label} · 100 · {detail}")
+                    now = time.monotonic()
+                    if not turn_steps:
+                        turn_steps.append((now, None, MOVEMENTS[action][0]))
                 elif action in {*MOVEMENTS, *PRESET_ACTIONS, *HEAD_ACTIONS, "stand", "pose"}:
                     with self.lock:
                         self.set_operation(command, "cancelled", "Stan robota zmienił się przed wysłaniem.")
@@ -787,13 +894,25 @@ class Pilot:
                     # A late wakeup should send the current speed without a burst of old samples.
                     while turn_steps and turn_steps[0][0] <= now:
                         _, speed, direction = turn_steps.popleft()
-                    robot.steer(direction, speed=speed)
                     with self.lock:
+                        instant = time.monotonic()
+                        first = travel["state"] == "queued"
+                        if (self._pulse.stopped or self.pending or instant >= deadline
+                                or self._movement_session != self.session_operation
+                                or (first and instant >= self._movement_until)):
+                            if first:
+                                self.set_operation(travel, "cancelled", "Anulowano rozpoczęcie ruchu.")
+                            self._stop_pulse(robot, self._pulse)
+                            continue
+                        if speed is None:
+                            robot.steer(direction)
+                        else:
+                            robot.steer(direction, speed=speed)
                         self.drive_state = "moving"
-                        if travel and travel["state"] == "queued":
-                            self.set_operation(travel, "sent", "Wysłano pierwszą próbkę skrętu.")
-                        self.log(f"Wysłano 100 · prędkość {speed} · kąt {direction} · "
-                                 f"pozycja {PILOT_POSE['left_waist']}/{PILOT_POSE['right_waist']}")
+                        if first:
+                            self.set_operation(travel, "sent", "Wysłano polecenie ruchu.")
+                        self.log(f"Wysłano 100 · prędkość {speed if speed is not None else PILOT_SPEED} · "
+                                 f"kąt {direction} · pozycja {PILOT_POSE['left_waist']}/{PILOT_POSE['right_waist']}")
                 media_request = None
                 if not deadline:
                     with self.lock:
@@ -845,12 +964,14 @@ class Pilot:
         finally:
             try:
                 if deadline:
-                    self.stop_wheels(robot, cancel_action=preset_running)
+                    self._end_motion(robot, preset_running)
             finally:
                 with suppress(OSError):
                     self.close_media("Zamknięto audio i wideo z sesją pilota")
                 with self.lock:
+                    self._tokens.clear()
                     if failed:
+                        self._drive_failed = True
                         self.drive_state = "unknown"
                     for operation in (standing, refresh, opening_media, brightness_change):
                         self.set_operation(operation, "cancelled", "Sesja się zakończyła.")

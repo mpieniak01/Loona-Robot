@@ -30,6 +30,7 @@ class OperatorCommand(Input):
 
 
 class Movement(OperatorCommand):
+    movement_token: Annotated[str, Field(min_length=36, max_length=36)]
     direction: Direction
 
 
@@ -165,6 +166,7 @@ class EventPage(BaseModel):
 
 
 class Status(BaseModel):
+    movement_token: str | None = None
     phase: Phase
     mode: int | None
     posture: int | None

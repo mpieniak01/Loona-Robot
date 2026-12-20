@@ -6,6 +6,9 @@ import json
 import struct
 import os
 from pathlib import Path
+import select
+import ssl
+import threading
 import time
 
 from loona_robot import protocol as protocol
@@ -53,6 +56,7 @@ class Reader:
     def __init__(self, host, *, auto_auth=False, fingerprint=None, tls=None):
         if auto_auth:
             raise ValueError("The native client requires explicit account authorization.")
+        self._io_lock = threading.RLock()
         self.host = host
         self.port = PORT
         self.fingerprint = fingerprint
@@ -88,7 +92,8 @@ class Reader:
             raise ConnectionError("The Loona TLS session is closed.")
         if not self.authenticated and command not in (protocol.COMM_CONNECT_INIT, protocol.COMM_HEARTBEAT):
             raise PermissionError("The Loona account is not authorized for this session.")
-        self._stream.sendall(protocol.encode_frame(command, body))
+        with self._io_lock:
+            self._stream.sendall(protocol.encode_frame(command, body))
 
     def pulse(self):
         self.send(protocol.COMM_HEARTBEAT)
@@ -120,32 +125,46 @@ class Reader:
         if self._stream is None:
             raise ConnectionError("The Loona TLS session is closed.")
         stream = self._stream
-        previous_timeout = stream.gettimeout()
         deadline = time.monotonic() + timeout
-        try:
-            while (now := time.monotonic()) < deadline:
-                if now >= self.next_heartbeat:
-                    stream.settimeout(1)
-                    self.pulse()
+        while (now := time.monotonic()) < deadline:
+            if now >= self.next_heartbeat:
+                with self._io_lock:
+                    previous_timeout = stream.gettimeout()
+                    try:
+                        stream.settimeout(1)
+                        self.pulse()
+                    finally:
+                        stream.settimeout(previous_timeout)
+                continue
+            wait = min(deadline, self.next_heartbeat) - now
+            # Keep TLS operations serial, but let STOP through during an idle
+            # socket wait. Never invoke a pilot callback with the I/O lock held.
+            if isinstance(stream, ssl.SSLSocket):
+                with self._io_lock:
+                    buffered = stream.pending()
+                if not buffered and not select.select([stream], [], [], wait)[0]:
                     continue
-                stream.settimeout(min(deadline, self.next_heartbeat) - now)
+                wait = min(wait, 0.005)
+            with self._io_lock:
+                previous_timeout = stream.gettimeout()
                 try:
+                    stream.settimeout(wait)
                     chunk = stream.recv(16384)
                 except TimeoutError:
                     continue
-                if not chunk:
-                    self.authenticated = False
-                    raise ConnectionError("Loona zamknęła sesję.")
-                match = None
-                for frame in self._decoder.feed(chunk):
-                    self._record_telemetry(frame)
-                    if matches(frame) and match is None:
-                        match = frame
-                if match is not None:
-                    return match
-            return None
-        finally:
-            stream.settimeout(previous_timeout)
+                finally:
+                    stream.settimeout(previous_timeout)
+            if not chunk:
+                self.authenticated = False
+                raise ConnectionError("Loona zamknęła sesję.")
+            match = None
+            for frame in self._decoder.feed(chunk):
+                self._record_telemetry(frame)
+                if matches(frame) and match is None:
+                    match = frame
+            if match is not None:
+                return match
+        return None
 
     def send_and_wait(self, command, body=b"", timeout=5.0):
         self.send(command, body)

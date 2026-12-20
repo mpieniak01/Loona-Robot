@@ -119,6 +119,8 @@ Invoke-RestMethod "$loonaApi/status"
 
 Odczyt stanu odpytywany poza sesją pilota nie przełącza robota na sterowanie. Przy ruchu pole `operator_ready` wymaga jawnego potwierdzenia. STOP zachowuje aktywną sesję. Zwolnienie pilota to oddzielne polecenie i może przywrócić autonomię robota. Wartości `moving` i `stop_sent` w polu `drive_state` opisują wysłane komendy. Fizyczny efekt ocenia operator.
 
+Dla impulsu kół przekaż ostatni dostępny `movement_token` z `GET /api/v1/status` w `POST /api/v1/movements` razem z `direction` i `operator_ready: true`. Token jest ważny do 1,5 s w bieżącej sesji. Przyjęcie ruchu, STOP lub zamknięcie unieważniają wszystkie dotychczasowe tokeny. Pierwsza próbka musi też wystartować w ciągu 350 ms od zgłoszenia do pilota. Nie ponawiaj ruchu automatycznie. Osobny wątek próbuje wysłać STOP przez istniejące połączenie po zakończeniu impulsu. Awaria procesu, utrata łączności lub zablokowany zapis mogą uniemożliwić dostarczenie STOP.
+
 ## Użycie w Venomie
 
 To repozytorium udostępnia pakiet Pythona `loona-robot`. Dodatek `http` dostarcza wspólny router API i pliki Web Pilota. Venom ładuje pakiet do swojego backendu i tworzy jeden `LoonaController` dla robota. Kontroler wczytuje lokalną konfigurację, a sesję robota otwiera dopiero na żądanie.
