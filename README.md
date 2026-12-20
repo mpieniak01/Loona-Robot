@@ -137,3 +137,5 @@ The standalone launcher serves the same controller and Web Pilot on port `8780`.
 This checks package consistency, the API and local configuration tests, the OpenAPI contract, JavaScript syntax when Node.js is available, and Git for private files and PEM certificate and key markers. `-Audit` also checks the installed packages against known vulnerabilities with `pip-audit`. The audit tool runs in a separate `.venv-audit` environment.
 
 Windows CI runs the same checks as **Windows tests and dependency audit**. Robot and media protocol tests use simulated peers. [CI workflow](.github/workflows/ci.yml) · [pip-audit scope](https://github.com/pypa/pip-audit)
+
+A manual STOP also preserves the last head and ear positions. Use the pose controls to reset them.

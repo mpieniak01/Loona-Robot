@@ -258,9 +258,9 @@ class LanTest(unittest.TestCase):
             p.ints32(100, 0, 0, 1300, 1300, 600, 1200),
             p.ints32(100, 0, 0, 1300, 1300, 600, 2400),
             p.ints32(100, 0, 0, 100, 100, 600, 2400),
-            p.ints32(100, 0, 0, 400, 400, 1200, 1200),
+            p.ints32(100, 0, 0, 100, 100, 600, 2400),
         ])
-        self.assertEqual(pilot.status()["pose"], {"head": 400, "left-ear": 1200, "right-ear": 1200})
+        self.assertEqual(pilot.status()["pose"], {"head": 100, "left-ear": 600, "right-ear": 2400})
 
 
     def test_brightness_requires_readback_and_never_uses_a_drive_frame(self):

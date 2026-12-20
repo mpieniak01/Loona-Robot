@@ -645,6 +645,9 @@ class Pilot:
         # execute a queued head change: retain only the last pose actually sent.
         target = self._steer_head()
         pose = PILOT_POSE.copy()
+        if direction is None and target is None and self.pose != PILOT_POSE:
+            robot.drive(speed=0, radian=0, **self.pose)
+            return
         if target is not None and direction is None:
             target = self.pose["left_waist"]
             if type(target) is not int or not 300 <= target <= 550:
@@ -742,8 +745,10 @@ class Pilot:
         refreshed = set()
         failed = False
 
+        missing_close = False
+
         def receive(frame):
-            nonlocal brightness_change
+            nonlocal brightness_change, missing_close
             if frame.command in READING_COMMANDS:
                 with self.lock:
                     self.update_readings(robot, received=True)
@@ -755,6 +760,15 @@ class Pilot:
                     self.set_operation(brightness_change, "confirmed", detail)
                     self.log(detail)
                     brightness_change = None
+                if missing_close and self.media and self.media.phase == "connecting":
+                    command, data = self.media.parse(frame)
+                    if (command == wrtc.SUB_SESSION and data.get("session_type") == wrtc.ST_STOPPED
+                            and data.get("session_id") in (None, "")):
+                        # One uncorrelated close may belong to the expired peer.
+                        missing_close = False
+                        return False
+                if self.media and self.media.phase != "connecting":
+                    missing_close = False
                 stopping = self.media_stopping
                 if stopping:
                     command, data = stopping.parse(frame)
@@ -774,6 +788,7 @@ class Pilot:
                     # The old peer is already detached. Only a new operator request
                     # can open another one, with fresh client and wire session IDs.
                     if self.media_stopping and now >= self.media_stopping.close_deadline:
+                        missing_close = True
                         self.media_stopping = None
                         self.log("Brak potwierdzenia zamknięcia WebRTC. Następny podgląd użyje nowej sesji mediów.")
                     if self.mode != robot.mode:

@@ -140,3 +140,5 @@ Samodzielny launcher używa tego samego kontrolera i Web Pilota na porcie `8780`
 Polecenie sprawdza pakiety, testy API i konfiguracji lokalnej, kontrakt OpenAPI, składnię JavaScript, jeśli jest dostępny Node.js, oraz obecność prywatnych plików i nagłówków kluczy PEM w Git. `-Audit` dodatkowo sprawdza zainstalowane pakiety w bazie znanych podatności przez `pip-audit`. Narzędzie audytu trafia do osobnego środowiska `.venv-audit`.
 
 Windows CI uruchamia te same kontrole jako **Windows tests and dependency audit**. Testy robota i protokołu mediów używają symulatorów. [Workflow CI](.github/workflows/ci.yml) · [Zakres audytu pip-audit](https://github.com/pypa/pip-audit)
+
+Ręczny STOP również zachowuje ostatnie pozycje głowy i uszu. Do ich zmiany służy panel pozycji.

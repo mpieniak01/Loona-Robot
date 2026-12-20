@@ -155,6 +155,14 @@ class OperationTest(unittest.TestCase):
         self.assertEqual(self.pilot.operation(motion["id"])["state"], "cancelled")
         self.assertEqual(self.robot.frames, [(None, None)])
 
+    def test_manual_stop_preserves_pose_outside_teleop_range(self):
+        self.pilot.pose.update(left_waist=700, right_waist=700)
+        pose = self.pilot.pose.copy()
+        self.robot.drive = lambda **packet: self.robot.frames.append(packet)
+        self.pilot.stop_wheels(self.robot)
+        self.assertEqual(self.robot.frames, [dict(pose, speed=0, radian=0)])
+        self.assertEqual(self.pilot.pose, pose)
+
     def test_invalid_head_target_blocks_motion_but_never_blocks_stop(self):
         self.pilot._steer_head = lambda: 551
         self.pilot.pose["left_waist"] = 700
@@ -304,6 +312,10 @@ class OperationTest(unittest.TestCase):
                     matches(SimpleNamespace(command=wrtc.CMD, body=wrtc.encode_message(wrtc.SUB_SESSION, {
                         "session_id": previous.session_id, "session_type": kind, "result": True,
                     })))
+                matches(SimpleNamespace(command=wrtc.CMD, body=wrtc.encode_message(wrtc.SUB_SESSION, {
+                    "session_type": wrtc.ST_STOPPED,
+                })))
+                self.assertFalse(current.stopped)
                 self.assertIsNone(current.error)
                 self.assertEqual(current.phase, "connecting")
                 matches(SimpleNamespace(command=wrtc.CMD, body=wrtc.encode_message(wrtc.SUB_SESSION, {
