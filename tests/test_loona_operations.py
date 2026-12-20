@@ -104,6 +104,66 @@ class OperationTest(unittest.TestCase):
         self.assertEqual(states, ["sent", "completed"])
         self.assertEqual(self.robot.frames, [(270, None), (None, None)])
 
+    def test_streamed_steering_renews_until_link_loss_and_holds_last_sent_pose(self):
+        # A simulated stream outlives the original pulse. Renewal stops with
+        # one sample still queued and a new camera target awaiting dispatch.
+        start = self.pilot._start_pulse
+        lease = .2
+        head = 430
+        reads = []
+        self.robot.request_readings = lambda **kwargs: reads.append(kwargs)
+        self.robot.drive = lambda **kwargs: self.robot.frames.append(kwargs)
+
+        def stream(robot, command, steps):
+            start(robot, command, steps)
+            self.pilot._pulse.teleop = True
+            steps.clear()
+            steps.extend([(0, 10, 270), (1.08, 16, 280), (2.5, 15, 290)])
+            return lease
+
+        def receive(_matches, wait):
+            nonlocal lease, head
+            self.now += wait
+            self.assertLess(self.now, 3)
+            if self.now < 2:
+                lease = self.now + .2
+            head = 430 if self.now < 1 else 350 if self.now < 2 else 510
+            if self.pilot.drive_state == "stop_sent":
+                self.pilot.submit("close", {})
+
+        self.pilot._start_pulse = stream
+        self.pilot._steer_head = lambda: head
+        self.pilot._pulse_deadline = lambda pulse, deadline: lease if pulse.teleop else deadline
+        self.robot.receive_until = receive
+        self.pilot.submit("forward-stop", self.movement())
+        with patch("threading.Thread.start"):
+            self.pilot.drive_session(self.robot)
+        self.assertEqual(reads, [{"details": False}])
+        self.assertEqual(self.robot.frames, [
+            dict(self.panel.PILOT_POSE, speed=speed, radian=angle, left_waist=h, right_waist=h)
+            for speed, angle, h in ((10, 270, 430), (16, 280, 350), (0, 0, 350))
+        ])
+        self.assertEqual(self.pilot.pose["left_waist"], 350)
+        self.assertEqual(self.pilot.drive_state, "stop_sent")
+
+    def test_renewal_expiring_just_before_first_send_only_stops(self):
+        motion = self.pilot.submit("forward-stop", self.movement())
+        self.pilot._pulse_deadline = lambda pulse, deadline: self.now
+        self.robot.receive_until = lambda *_: self.pilot.submit("close", {})
+        with patch("threading.Thread.start"):
+            self.pilot.drive_session(self.robot)
+        self.assertEqual(self.pilot.operation(motion["id"])["state"], "cancelled")
+        self.assertEqual(self.robot.frames, [(None, None)])
+
+    def test_invalid_head_target_blocks_motion_but_never_blocks_stop(self):
+        self.pilot._steer_head = lambda: 551
+        self.pilot.pose["left_waist"] = 700
+        with self.assertRaises(ValueError):
+            self.pilot._send_steering(self.robot, 270, 10)
+        self.pilot.stop_wheels(self.robot)
+        self.assertEqual(self.robot.frames, [(None, None)])
+        self.assertEqual(self.pilot.pose, self.panel.PILOT_POSE)
+
     def test_transport_loss_reports_unknown_drive(self):
         motion = self.pilot.submit("forward-stop", self.movement())
 
@@ -213,6 +273,60 @@ class OperationTest(unittest.TestCase):
         self.pilot.drive_session(self.robot)
         self.assertEqual(results, [False])
 
+    def test_lost_camera_stop_does_not_lock_the_pilot_or_authorize_a_new_peer(self):
+        from loona_robot import media_protocol as wrtc
+
+        self.pilot.submit("media-open", {})
+        previous = None
+        reopened = False
+        self.robot.request_readings = lambda **kwargs: None
+
+        def receive(matches, wait):
+            nonlocal previous, reopened
+            self.now += wait
+            self.assertLess(self.now, 5)
+            if previous is None:
+                previous = self.pilot.media
+                self.pilot.submit("media-close", {"media_id": previous.client_id})
+            elif self.pilot.media_stopping:
+                self.assertIsNone(self.pilot.get_media(previous.client_id))
+                with self.assertRaisesRegex(ValueError, "zamknięcia mediów"):
+                    self.pilot.submit("media-open", {})
+            elif not reopened:
+                self.assertGreaterEqual(self.now, 2)
+                self.pilot.submit("media-open", {})
+                reopened = True
+            else:
+                current = self.pilot.media
+                self.assertNotEqual(current.session_id, previous.session_id)
+                self.assertNotEqual(current.client_id, previous.client_id)
+                for kind in (wrtc.ST_STOPPED, wrtc.ST_ACCEPTED):
+                    matches(SimpleNamespace(command=wrtc.CMD, body=wrtc.encode_message(wrtc.SUB_SESSION, {
+                        "session_id": previous.session_id, "session_type": kind, "result": True,
+                    })))
+                self.assertIsNone(current.error)
+                self.assertEqual(current.phase, "connecting")
+                matches(SimpleNamespace(command=wrtc.CMD, body=wrtc.encode_message(wrtc.SUB_SESSION, {
+                    "session_id": current.session_id, "session_type": wrtc.ST_ACCEPTED, "result": True,
+                })))
+                current.to_robot.put({"type": "connected"})
+                self.assertIsNone(current.process_messages(self.now))
+                self.assertEqual(current.phase, "connected")
+                self.assertEqual(self.pilot.session_operation, "test")
+                self.pilot.submit("close", {})
+
+        self.robot.receive_until = receive
+        self.pilot.drive_session(self.robot)
+        self.assertTrue(reopened)
+
+    def test_browser_connection_without_acceptance_cannot_enable_camera(self):
+        from loona_robot.controller import PilotMedia
+
+        media = PilotMedia(self.robot)
+        media.to_robot.put({"type": "connected"})
+        self.assertIsNotNone(media.process_messages(self.now))
+        self.assertNotEqual(media.phase, "connected")
+
     def test_media_reopen_waits_for_previous_stop_and_ignores_stale_stop(self):
         from loona_robot import media_protocol as wrtc
 
@@ -235,9 +349,11 @@ class OperationTest(unittest.TestCase):
                 self.pilot.submit("media-close", {"media_id": previous.client_id})
             elif exchanges == 1:
                 matches(stopped("unrelated"))
+                self.assertTrue(self.pilot.status()["media_stopping"])
                 with self.assertRaises(ValueError):
                     self.pilot.submit("media-open", {})
                 matches(stopped())
+                self.assertFalse(self.pilot.status()["media_stopping"])
                 self.pilot.submit("media-open", {})
             else:
                 current = self.pilot.media

@@ -18,6 +18,7 @@ from .blockly import DISPLAY_TIMEOUT, ProgramCancelled, display_archive, run_ear
 
 
 PANEL_TIMEOUT = 30
+MEDIA_CLOSE_TIMEOUT = 2.0
 MOVEMENT_TOKEN_SECONDS = 1.5
 MOVEMENT_QUEUE_SECONDS = 0.350
 BLOCKLY_ACTIONS = ("blockly-ear-lights", "blockly-display")
@@ -66,6 +67,7 @@ class PilotMedia(CameraSession):
         self.error = None
         self.deadline = time.monotonic() + 15
         self.video = Video()
+        self.close_deadline = 0.0
 
     def status(self):
         return {"id": self.client_id, "phase": self.phase,
@@ -94,6 +96,10 @@ class PilotMedia(CameraSession):
             except Empty:
                 break
             if message["type"] == "connected":
+                # A browser signal alone cannot establish a fresh robot session.
+                if self.phase == "connecting":
+                    self.error = "Brak potwierdzenia otwarcia WebRTC przez Loonę."
+                    break
                 self.phase = "connected"
             elif message["type"] in ("closed", "disconnected"):
                 self.error = "Przeglądarka zakończyła połączenie WebRTC."
@@ -111,6 +117,7 @@ class _Pulse:
         self.deadline = deadline
         self.operation = operation
         self.interrupt = threading.Event()
+        self.teleop = False
         self.stopped = False
         self.error = None
 
@@ -195,6 +202,7 @@ class Pilot:
                     "drive_state": self.drive_state,
                     "pose": {axis: self.pose[fields[0]] for axis, (fields, _, _, _) in POSE_AXES.items()}
                     if self.phase == "active" else None,
+                    "media_stopping": self.media_stopping is not None,
                     "media": self.media.status() if self.media else None}
 
     def refresh_session(self, identifier):
@@ -272,7 +280,7 @@ class Pilot:
                 if action == "media-open":
                     if self.media_stopping:
                         raise ValueError("Loona nie potwierdziła jeszcze zamknięcia mediów. "
-                                         "Jeśli to trwa, otwórz ponownie sesję pilota.")
+                                         "Poczekaj chwilę przed otwarciem nowego podglądu.")
                     if self.media or self.pending or self.moving:
                         raise ValueError("Audio i wideo są otwarte lub trwa inna akcja.")
                 if action == "media-close" and "media_id" in message and (
@@ -544,6 +552,7 @@ class Pilot:
             if media:
                 self.log(reason)
                 if not media.stopped:
+                    media.close_deadline = time.monotonic() + MEDIA_CLOSE_TIMEOUT
                     self.media_stopping = media
         if media:
             media.video.close()
@@ -622,6 +631,37 @@ class Pilot:
             with self.lock:
                 self.blockly_running = False
         progress(*outcome)
+
+    def _pulse_deadline(self, pulse, deadline):
+        """Under lock. A supervised pilot may renew a short-lived deadline."""
+        return deadline
+
+    def _steer_head(self):
+        """Optional camera target for the wheel packet. Manual pilots use the default pose."""
+        return None
+
+    def _send_steering(self, robot, direction=None, speed=None):
+        # The drive frame carries both wheel and pose fields. On STOP never
+        # execute a queued head change: retain only the last pose actually sent.
+        target = self._steer_head()
+        pose = PILOT_POSE.copy()
+        if target is not None and direction is None:
+            target = self.pose["left_waist"]
+            if type(target) is not int or not 300 <= target <= 550:
+                target = None
+        if target is not None:
+            if type(target) is not int or not 300 <= target <= 550:
+                raise ValueError("Invalid steering head target")
+            pose.update(left_waist=target, right_waist=target)
+            velocity = PILOT_SPEED if speed is None else speed
+            robot.drive(speed=velocity if direction is not None else 0, radian=direction or 0, **pose)
+        elif direction is None:
+            robot.steer()
+        elif speed is None:
+            robot.steer(direction)
+        else:
+            robot.steer(direction, speed=speed)
+        self.pose = pose
 
     def _watch_pulse(self, robot, pulse):
         pulse.interrupt.wait(max(0, pulse.deadline - time.monotonic()))
@@ -721,6 +761,7 @@ class Pilot:
                     if (command == wrtc.SUB_SESSION and data.get("session_type") == wrtc.ST_STOPPED
                             and stopping.matches_session(data)):
                         self.media_stopping = None
+                        self.log("Loona potwierdziła zamknięcie WebRTC.")
                 media = self.media
             return media.receive(frame) if media else False
 
@@ -729,6 +770,12 @@ class Pilot:
                 now = time.monotonic()
                 interrupted = robot.mode != PILOT_MODE or robot.posture == 40000
                 with self.lock:
+                    # ST_STOPPED is sometimes absent after the browser closes ICE.
+                    # The old peer is already detached. Only a new operator request
+                    # can open another one, with fresh client and wire session IDs.
+                    if self.media_stopping and now >= self.media_stopping.close_deadline:
+                        self.media_stopping = None
+                        self.log("Brak potwierdzenia zamknięcia WebRTC. Następny podgląd użyje nowej sesji mediów.")
                     if self.mode != robot.mode:
                         self.mode = robot.mode
                         self.log(f"Tryb zgłoszony przez Loonę · {self.mode}")
@@ -765,10 +812,16 @@ class Pilot:
                                   and not deadline and not interrupted and not expired)
                     if start_move or action in ("stop", "close"):
                         self.moving = True
-                    pulse_stopped = self._pulse is not None and self._pulse.stopped
+                    pulse = self._pulse
+                    streaming = pulse is not None and pulse.teleop
+                    pulse_stopped = pulse is not None and (
+                        pulse.stopped or now >= self._pulse_deadline(pulse, deadline)
+                    )
                 stopping = action in ("stop", "close")
-                if deadline and (pulse_stopped or now >= deadline or interrupted or expired or stopping):
-                    turn_steps.clear()
+                if deadline and (pulse_stopped or (pulse is None and now >= deadline)
+                                 or interrupted or expired or stopping):
+                    with self.lock:
+                        turn_steps.clear()
                     deadline = 0.0
                     self._end_motion(robot, preset_running)
                     with self.lock:
@@ -826,13 +879,13 @@ class Pilot:
                     self.run_blockly(robot, command, receive, archive)
                     archive = None
                     continue
-                if action == "read-state" or (not deadline and not start_move and now >= next_readings):
+                if action == "read-state" or ((streaming or not deadline) and not start_move and now >= next_readings):
                     if action == "read-state":
                         with self.lock:
                             self.set_operation(refresh, "cancelled", "Zastąpiono odczyt nowym żądaniem.")
                         refresh, refresh_deadline = command, now + 3
                         refreshed.clear()
-                    robot.request_readings(details=action == "read-state" or not robot.firmware)
+                    robot.request_readings(details=action == "read-state" or (not streaming and not robot.firmware))
                     next_readings = now + READINGS_INTERVAL
                     if action == "read-state":
                         with self.lock:
@@ -886,35 +939,34 @@ class Pilot:
                         continue
                     travel = command
                     now = time.monotonic()
-                    if not turn_steps:
-                        turn_steps.append((now, None, MOVEMENTS[action][0]))
+                    with self.lock:
+                        if not turn_steps and not self._pulse.teleop:
+                            turn_steps.append((now, None, MOVEMENTS[action][0]))
                 elif action in {*MOVEMENTS, *PRESET_ACTIONS, *HEAD_ACTIONS, "stand", "pose"}:
                     with self.lock:
                         self.set_operation(command, "cancelled", "Stan robota zmienił się przed wysłaniem.")
-                if turn_steps and turn_steps[0][0] <= now:
-                    _, speed, direction = turn_steps.popleft()
-                    # A late wakeup should send the current speed without a burst of old samples.
-                    while turn_steps and turn_steps[0][0] <= now:
+                with self.lock:
+                    if turn_steps and turn_steps[0][0] <= now:
                         _, speed, direction = turn_steps.popleft()
-                    with self.lock:
+                        # A late wakeup should send the current speed without a burst of old samples.
+                        while turn_steps and turn_steps[0][0] <= now:
+                            _, speed, direction = turn_steps.popleft()
                         instant = time.monotonic()
                         first = travel["state"] == "queued"
-                        if (self._pulse.stopped or self.pending or instant >= deadline
+                        if (self._pulse.stopped or self.pending
+                                or instant >= self._pulse_deadline(self._pulse, deadline)
                                 or self._movement_session != self.session_operation
                                 or (first and instant >= self._movement_until)):
                             if first:
                                 self.set_operation(travel, "cancelled", "Anulowano rozpoczęcie ruchu.")
                             self._stop_pulse(robot, self._pulse)
                             continue
-                        if speed is None:
-                            robot.steer(direction)
-                        else:
-                            robot.steer(direction, speed=speed)
+                        self._send_steering(robot, direction, speed)
                         self.drive_state = "moving"
                         if first:
                             self.set_operation(travel, "sent", "Wysłano polecenie ruchu.")
                         self.log(f"Wysłano 100 · prędkość {speed if speed is not None else PILOT_SPEED} · "
-                                 f"kąt {direction} · pozycja {PILOT_POSE['left_waist']}/{PILOT_POSE['right_waist']}")
+                                 f"kąt {direction} · pozycja {self.pose['left_waist']}/{self.pose['right_waist']}")
                 media_request = None
                 if not deadline:
                     with self.lock:
@@ -936,7 +988,7 @@ class Pilot:
                         self.set_operation(media_command, "completed", "Zamknięto sesję WebRTC.")
                     opening_media = None
                 media = self.media
-                if media and not deadline:
+                if media and (streaming or not deadline):
                     try:
                         error = media.process_messages(now)
                     except (ValueError, KeyError, TypeError) as problem:
@@ -953,7 +1005,10 @@ class Pilot:
                     elif opening_media and media.phase == "accepted" and opening_media["state"] == "sent":
                         with self.lock:
                             self.set_operation(opening_media, "confirmed", "Loona przyjęła żądanie WebRTC.")
-                next_wakeup = min(turn_steps[0][0], deadline) if turn_steps else deadline
+                with self.lock:
+                    next_wakeup = self._pulse_deadline(self._pulse, deadline) if self._pulse else deadline
+                    if turn_steps:
+                        next_wakeup = min(turn_steps[0][0], next_wakeup)
                 wait = min(0.06, max(0, next_wakeup - time.monotonic())) if next_wakeup else 0.06
                 robot.receive_until(receive, wait)
         except (OSError, ValueError, TypeError) as error:
@@ -983,13 +1038,13 @@ class Pilot:
             if cancel_action:
                 robot.send(protocol.CONTROL_DRIVE_MODEL, protocol.ints32(102, 0))
         finally:
-            robot.steer()
+            with self.lock:
+                self._send_steering(robot)
         with self.lock:
             self.moving = False
-            self.pose = PILOT_POSE.copy()
             self.drive_state = "stop_sent"
             self.log(f"Wysłano STOP · 100 · prędkość 0 · kąt 0 · "
-                     f"pozycja {PILOT_POSE['left_waist']}/{PILOT_POSE['right_waist']} · "
+                     f"pozycja {self.pose['left_waist']}/{self.pose['right_waist']} · "
                      "sesja pozostaje otwarta")
 
     def close(self, *, timeout=15):

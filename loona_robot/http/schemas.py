@@ -146,6 +146,7 @@ class Readings(BaseModel):
     posture: int | None
     time: datetime
     age_seconds: float
+    battery_age_seconds: float | None = Field(default=None, ge=0)
 
 
 class MediaStatus(BaseModel):
@@ -173,6 +174,7 @@ class Status(BaseModel):
     busy: bool
     readings: Readings | None
     media: MediaStatus | None
+    media_stopping: bool = False
     events: list[Event]
     drive_state: Literal["unknown", "moving", "stop_sent"]
     pose: dict[PoseAxis, int] | None = None

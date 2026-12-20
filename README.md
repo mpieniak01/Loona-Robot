@@ -122,6 +122,8 @@ Invoke-RestMethod "$loonaApi/status"
 
 This repository publishes the `loona-robot` Python package. Use the `http` extra for the shared API router and Web Pilot assets. Venom loads the package in its own backend process and supplies one `LoonaController` for the robot. The controller reads the local configuration without opening a robot session at startup.
 
+SDK 0.3.0 supports sending a head target (300–550 protocol units) together with wheel commands during supervised Venom XR driving. The session loop checks the current deadline before each send. STOP keeps the last transmitted head position and discards queued changes. The standalone panel retains its existing short movements. Combined driving and camera control have been tested with a simulated transport only.
+
 The shared router rejects cross-origin state changes. Hosts must still restrict access to authorized operators and preserve the original browser origin when proxying requests. Requests from CLI clients may omit the Origin header.
 
 The standalone launcher serves the same controller and Web Pilot on port `8780`. Use it for a demo or independent troubleshooting. Close the standalone service before connecting the same robot through Venom.

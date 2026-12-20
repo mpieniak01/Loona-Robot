@@ -47,6 +47,17 @@ class HostedRouterTest(unittest.TestCase):
         self.assertEqual(self.endpoint("GET", "/api/loona/v1/configuration")(), {"configured": False})
         self.assertNotIn("/api/loona/v1/setup", self.app.openapi()["paths"])
 
+    def test_status_preserves_independent_battery_age_without_exposing_clock(self):
+        from loona_robot.http.schemas import Readings
+
+        fields = dict(battery=82, mode=1000, posture=50000, firmware=None, volume=None,
+                      time="2026-12-20T12:00:00Z", age_seconds=0.25)
+        self.assertIsNone(Readings(**fields).battery_age_seconds)
+        result = Readings(**fields, battery_age_seconds=31.5, battery_sample_at=123).model_dump()
+        self.assertEqual(result["battery_age_seconds"], 31.5)
+        self.assertEqual(result["age_seconds"], 0.25)
+        self.assertNotIn("battery_sample_at", result)
+
     def test_heartbeat_calls_only_the_current_session_and_paths_stay_namespaced(self):
         from fastapi import HTTPException, Response
 
