@@ -4,7 +4,7 @@ Używaj jednej sesji robota na raz. Wykonaj pojedynczą zmianę i zapisz osobno 
 
 ## Pomiar głowy i uszu w Web Pilocie
 
-W aktywnej sesji potwierdź gotowość operatora. W **Głowa i uszy** ustawiaj jedną pozycję na raz. Głowa używa nastaw `100–1300` z pozycją wyjściową `400`. Każde ucho używa `600–2400` z pozycją wyjściową `1200` (uszy położone do tyłu). Zapisz zmianę fizyczną i wartości z dziennika. Przy uszach sprawdź z zewnątrz, które ucho się porusza. Jazda i STOP przywracają zestaw `400/1200/1200`.
+W aktywnej sesji potwierdź gotowość operatora. W **Głowa i uszy** ustawiaj jedną pozycję na raz. Głowa używa nastaw `100–1300` z pozycją wyjściową `400`. Każde ucho używa `600–2400` z pozycją wyjściową `1200` (uszy położone do tyłu). Zapisz zmianę fizyczną i wartości z dziennika. Przy uszach sprawdź z zewnątrz, które ucho się porusza. Jazda i STOP zachowują ostatnie wysłane pozycje głowy i uszu. Aby wrócić do ustawień początkowych, ustaw głowę na `400` i oba uszy na `1200`.
 
 ## Próby odkrywcze w Hello Loona
 

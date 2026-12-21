@@ -142,7 +142,7 @@ Edytor składa bloki w funkcji `start()` w pliku `graphical.py`. Kolejność, wa
 1. **Sekwencja i pętla.** Zgasić obie diody. Powtórzyć dwa razy: zapalić tylko lewą, odczekać, zgasić ją, zapalić tylko prawą, odczekać i zgasić ją. Zapisać liczbę cykli, kolejność i rzeczywisty czas oczekiwania.
 2. **Warunek z czujnika.** Przed startem ustawić obiekt w znanej odległości. W jednym przebiegu użyć bloku progu 30 cm i zapalić na chwilę lewą diodę po spełnieniu warunku lub prawą w przeciwnym przypadku. Powtórzyć z obiektem bliżej i dalej niż próg. Diody służą za wskaźnik gałęzi, dopóki nie zweryfikujemy odczytu wartości przez API.
 
-Oba przebiegi są bez jazdy i bez ruchu głowy oraz uszu. Zarejestrować przyjęcie paczki (`101200 [3,0]`), efekt widoczny na robocie i zakończenie (`101200/2`). W dotychczasowej próbie pilot został wznowiony na tym samym TLS i uruchomił nowy podgląd WebRTC. Stan diod wrócił wtedy do wcześniejszych ustawień. Lokalny sterownik generuje teraz tylko pojedynczy blok diod i czeka 5 s na zakończenie po przyjęciu paczki. Przed próbą dłuższego programu trzeba zmierzyć jednostkę czekania i dopasować limit wykonania.
+Oba przebiegi są bez jazdy i bez ruchu głowy oraz uszu. Zarejestrować przyjęcie paczki (`101200 [3,0]`), efekt widoczny na robocie i zakończenie (`101200/2`). W dotychczasowej próbie pilot został wznowiony na tym samym TLS i uruchomił nowy podgląd WebRTC. Stan diod wrócił wtedy do wcześniejszych ustawień. Dla pojedynczego bloku diod sterownik czeka 5 s na zakończenie po przyjęciu paczki. Generuje też pakiety wyświetlania JPG i MP4, dla których limit wynosi 20 s. Przed próbą dłuższego programu trzeba zmierzyć jednostkę czekania i dopasować limit wykonania.
 
 ### Wynik próby na Loonie · 7 grudnia 2026
 

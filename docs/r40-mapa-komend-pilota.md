@@ -51,7 +51,9 @@ Kod `SteeringWheelLayout` sprawdza joystick co 20 ms i zleca wysyłkę po zmiani
 
 Pierwsze próby robimy w samodzielnym projekcie Loony. Lokalne API jest granicą między sesją a panelem, a panel daje operatorowi moment komendy i miejsce na krótką notatkę. Docelowy moduł Loony w Venomie skorzysta z tego samego interfejsu po ustaleniu zachowania fizycznego robota. Smart Life może udostępnić skrót do panelu. [Wzorzec modułu Rider‑Pi](https://github.com/mpieniak01/venom-module-rider/blob/main/README.md)
 
-## Panel do prób
+## Panel do prób (archiwum R40)
+
+Poniższe polecenie i opis dotyczą dawnej wersji panelu. Aktualna [instrukcja uruchomienia](../README_PL.md) opisuje obsługiwany sposób startu.
 
 ```powershell
 py -B loona_pilot_panel.py --port 8769
@@ -59,7 +61,7 @@ py -B loona_pilot_panel.py --port 8769
 
 Otwórz `http://127.0.0.1:8769/`. Po wybraniu „Otwórz sesję” panel pokazuje tryb i ostatnie zgłoszenie postawy. Przy `40000` przyciski jazdy pozostają niedostępne i pojawia się możliwość wysłania „Wstań”. Przed ruchem operator potwierdza wolne miejsce, a przy braku zgłoszenia postawy ocenia także, czy robot opiera się na kołach. Kliknięcie strzałki zleca krótki ruch z osobnym STOP. Przycisk STOP pozostaje dostępny podczas próby. Wpisz obserwację bezpośrednio w dzienniku i pobierz go jako JSON. Zamknięcie sesji to osobna akcja. Po 30 s bez odczytu stanu przez panel klient zwalnia sesję.
 
-API lokalne używa `GET /api/status` oraz `POST /api/action`. Dla poleceń fizycznych przyjmuje wyłącznie określone akcje panelu. Na atrapie sprawdzono odrębne `40000` i `50000`, blokadę jazdy przy złożonej postawie, „Wstań”, pojedynczy ruch, STOP, notatkę i zwolnienie tej samej sesji. Obsługa kamery działa dotychczas przez osobny odbiornik i nie wchodzi w zakres tej próby panelu. Fizyczna reakcja Loony na „Wstań” i kierunki po korekcie pozostaje do sprawdzenia. [Panel i obsługa sesji](../loona_pilot_panel.py)
+Historyczne API panelu używało `GET /api/status` oraz `POST /api/action`. W tej próbie na atrapie sprawdzono odrębne `40000` i `50000`, blokadę jazdy przy złożonej postawie, „Wstań”, pojedynczy ruch, STOP, notatkę i zwolnienie tej samej sesji. Kamera była osobnym odbiornikiem. Bieżące API udostępnia `GET /api/v1/status`, `POST /api/v1/movements` i `POST /api/v1/actions`. Zobacz [router](../loona_robot/http/router.py) i [sterownik sesji](../loona_robot/controller.py).
 
 ## Próba fizyczna z dziennika panelu
 
@@ -161,7 +163,7 @@ W próbie z wydłużonym skrętem w prawo o 09:25:53 panel wysłał cały przebi
 
 Po wydłużeniu skrętu operator dalej widział ten sam kierunek podwozia dla obu strzałek. Dziennik panelu z 09:27:15–09:27:19 potwierdził użycie obu przycisków z kątami `0` i `181`. Same czasy i powrót do pochylenia `400, 400` nie rozwiązały problemu.
 
-Obecny panel odtwarza próbki lewego joysticka z 09:06:53–09:06:55, sprzed użycia kontrolera głowy. Zachowuje zmienny kąt, zmienną prędkość, pochylenie `400, 400` oraz oddzielny STOP. Próbki i czasy zawiera [kod panelu](../loona_pilot_panel.py).
+Obecny panel odtwarza próbki lewego joysticka z 09:06:53–09:06:55, sprzed użycia kontrolera głowy. Zachowuje zmienny kąt, zmienną prędkość, pochylenie `400, 400` oraz oddzielny STOP. Próbki i czasy zawiera [sterownik](../loona_robot/controller.py#L46-L57).
 
 | Strzałka | Zakres kąta w zapisanym geście | Czas do STOP |
 | --- | --- | ---: |
@@ -188,7 +190,7 @@ Wersja z 7 grudnia 2026 r. zachowuje sprawdzone skręty podwozia. Przy rozłącz
 
 „Otwórz audio i wideo” negocjuje WebRTC w istniejącej sesji pilota. Odsłuch odtwarza zdalną ścieżkę audio. „Przytrzymaj, aby mówić” wysyła mikrofon Windows do głośnika robota i wycisza odsłuch na czas nadawania. Puszczenie, utrata fokusu lub opuszczenie strony wyłącza mikrofon. Oferta używa początkowo ścieżki ciszy, tak jak osobny odbiornik kamery. Dostęp do osobnych kanałów fizycznych mikrofonów Loony pozostaje niepotwierdzony. Wcześniejsza mapa audio (archiwum lokalne) · Potwierdzony obraz (archiwum lokalne)
 
-Nowy panel nasłuchuje na `127.0.0.1:8770`. Do uruchomienia z osobnym oknem Chrome lub Edge skonfigurowanym do lokalnego WebRTC służy `py -B loona_pilot_panel.py --port 8770 --open-browser`. Do połączenia z robotem używa się jednej sesji pilota naraz.
+Historyczny panel R40 nasłuchiwał na `127.0.0.1:8770`. Dawne polecenie `py -B loona_pilot_panel.py --port 8770 --open-browser` dotyczyło tej wersji. Obecny panel uruchom według [README](../README_PL.md). Do połączenia z robotem używa się jednej sesji pilota naraz.
 
 W tej rundzie operator był poza domem. Sprawdzono lokalny HTTP, 30 testów automatycznych i trzy pominięcia. Atrapy potwierdziły między innymi kolejność wejścia, wyboru i wyjścia z pokazu oraz brak wyboru przy odmowie robota. Dodatkowy test JavaScript sprawdził włączenie odsłuchu i zwolnienie mikrofonu, także po spóźnionej zgodzie przeglądarki. Nie przełączano tabletu, nie uruchamiano akcji ani pokazów i nie przesyłano dźwięku do fizycznej Loony.
 

@@ -107,7 +107,7 @@ Stary formularz logowania z trybu zgodności używał tożsamości aplikacji pro
 
 Panel 8771 z trybu zgodności przekazywał e-mail, hasło i region do swojego backendu, a ten używał modułu logowania SDK. Żądanie do KEYi zawierało także poświadczenie TLS klienta Hello Loona i podpis żądania aplikacji. Z odpowiedzi pobierano metadane `user_id`, `host` i `guide`. Przy włączonym zapisie stary formularz umieszczał profil w sekcji `[account]` pliku TOML. Polecenie terminalowe zapisywało te trzy pola w `account.json`. Ten format oraz lokalny odczyt stanu przed zapisem można współdzielić w natywnym WWW i CLI po uzyskaniu wspieranej metody logowania.
 
-W natywnym ekranie Konfiguracja Loony wróciły sprawdzenie urządzenia i opcja użycia zapisanego profilu. Formularz i polecenie restore-profile pozwalają odtworzyć account.json z kopii zaakceptowanej przez robota. Zapis następuje dopiero po odczycie stanu. Jeśli po zmianie konta robot odrzuca także kopię, potrzebny jest aktualny profil. Import nie realizuje logowania do chmury ani wydawania nowych poświadczeń.
+**Plan importu profilu.** Formularz odtworzenia `account.json` z kopii i polecenie `restore-profile` pozostają propozycją. Dostępne polecenia CLI to `serve`, `setup`, `fingerprint` i `login`. Planowany import ma sprawdzać stan przed zapisem i wymaga profilu akceptowanego przez robota. Nie zastępuje logowania do chmury ani wydawania poświadczeń.
 
 ### Zachowanie funkcji project_loona
 
@@ -153,12 +153,12 @@ Zakres kolejnych prób obejmuje ciągły odczyt dotyku, ToF, IMU i odometrii prz
 ## Kontrakt do kolejnego PR · odczyty czujników i programy
 
 - **Odczyty.** Rozszerzyć istniejące `GET /status` i `GET /capabilities` oraz widoki stanu Loona-Robot i Venoma. Zweryfikowany odczyt ma pokazywać wartość, jednostkę, moment pomiaru i dostępność w bieżącym trybie. Brak danych, odczyt nieaktualny i zmierzona wartość zero muszą być rozróżnialne. W pierwszej kolejności potwierdzić na robocie lewą i prawą prędkość koła. Blok `percept_wheel_speed` deklaruje m/s w Blockly, a odczyt w pilocie pozostaje niepotwierdzony. ToF i dotyk podpiąć po potwierdzeniu źródła i formatu danych. Nastawy aktuatorów pozostają osobne od ich pomiarów.
-- **Własny JPG lub MP4.** Dodać do wspólnego routera `POST /blockly/display` z jednym przesłanym plikiem. Sterownik sprawdza format i generuje pakiet. Klient otrzymuje `202` oraz identyfikator z istniejącego `/operations/{id}`. Oba panele stosują opisane wyżej kryteria powrotu pilota i podglądu.
+- **Własny JPG lub MP4.** Router przyjmuje jeden plik przez `POST /api/v1/blockly/display`. Sterownik sprawdza format i generuje pakiet. Po odpowiedzi `202` klient sprawdza stan przez `GET /api/v1/operations/{id}`.
 - **Programy z bloków.** Gdy pojawi się edytor lub scenariusz Venoma wymagający ich wysyłki, dodać `POST /blockly/programs` przyjmujący listę obsługiwanych bloków z parametrami. Wspólny sterownik generuje z nich kod i ZIP oraz używa tej samej kolejki, sesji i obsługi wyniku co odtwarzanie pliku. Lokalna trasa `/blockly/ear-lights` pozostaje punktem odniesienia do testu.
 - **Podział pracy.** Loona-Robot utrzymuje sterownik, kontrakt API i prosty panel do ręcznego uruchomienia oraz diagnostyki. Venom korzysta z tej samej biblioteki i routera w swoim backendzie. W Venomie rozwijamy decyzje, rozmowę i scenariusze łączące czujniki z reakcjami.
 
 ## Kolejność wdrożenia
 
-1. **Pierwszy PR · własny obraz i klip.** Przenieść z lokalnej gałęzi sprawdzoną obsługę pobierania ZIP-a i wykorzystać ją do wspólnego POST /blockly/display. W obu panelach dodać wybór JPG lub MP4, przycisk wysyłki, stan operacji i potwierdzenie powrotu kamery. Odbiór obejmuje oba pliki na ekranie fizycznej Loony, powrót pilota na tym samym TLS i świeże klatki po przywróceniu WebRTC.
+1. **Własny obraz i klip.** SDK i panel obsługują już wysyłkę JPG i MP4 oraz śledzenie operacji. Osobno sprawdź w każdym panelu wyświetlenie obu plików na fizycznej Loonie, powrót pilota na tym samym TLS i świeże klatki po przywróceniu WebRTC.
 2. **Osobna próba · odczyty kół, ToF i dotyku.** Najpierw potwierdzić wartości oraz tryb, w którym robot je udostępnia. Dopiero sprawdzone dane pokazać w API i panelach z jednostką i wiekiem pomiaru.
 3. **Kolejny etap Venoma · rozmowa i reakcje.** Zacząć od samodzielnego odbioru obrazu i audio oraz reakcji bez jazdy. Ogólną trasę do programów Blockly dodać, gdy będzie z niej korzystał konkretny scenariusz lub edytor.
