@@ -396,6 +396,55 @@ class ChargeCycleTest(unittest.TestCase):
                                        **{key: low for key, (low, _) in RECHARGE_LIMITS.items()}}}
         return pilot
 
+    def test_settings_write_blocks_other_writes_and_charging_until_confirmed(self):
+        pilot = self.make_pilot()
+        pilot.readings["settings"]["camera"] = True
+        first = pilot.submit("recharge", {"settings": {"auto_exit_charge_max_battery": 90}})
+        operation, pilot.pending = pilot.pending, None
+        pilot.set_operation(operation, "sent", "test")
+
+        self.assertTrue(pilot.status(touch=False)["busy"])
+        for action, message in (
+            ("recharge", {"settings": {"recharge_battery": 30}}),
+            ("privacy", {"key": "camera", "enabled": False}),
+            ("charge-start", {"observed_ready": True}),
+        ):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "potwierdzenie"):
+                pilot.submit(action, message)
+
+        pilot.readings["settings"].update(operation["settings"])
+        pilot.set_operation(operation, "confirmed", "test")
+        self.assertFalse(pilot.status(touch=False)["busy"])
+        second = pilot.submit("recharge", {"settings": {"recharge_battery": 30}})
+        self.assertEqual(second["settings"]["auto_exit_charge_max_battery"], 90)
+        self.assertEqual(pilot.operation(first["id"])["state"], "confirmed")
+
+    def test_cancelled_settings_write_releases_guard(self):
+        pilot = self.make_pilot()
+        pilot.readings["settings"]["camera"] = True
+        pilot.submit("privacy", {"key": "camera", "enabled": False})
+        operation, pilot.pending = pilot.pending, None
+        pilot.set_operation(operation, "failed", "test")
+        self.assertFalse(pilot.status(touch=False)["busy"])
+        pilot.submit("recharge", {"settings": {"recharge_battery": 30}})
+        pilot.submit("stop", {})
+        self.assertFalse(pilot.settings_pending())
+
+    def test_recovered_session_hold_ends_when_operator_returns(self):
+        pilot = self.make_pilot()
+        pilot.charge_hold_owner = pilot.session_operation
+        pilot.charge_cycle = {"phase": "recovering"}
+        pilot.status()
+        self.assertEqual(pilot.charge_hold_owner, pilot.session_operation)
+        pilot.charge_cycle["phase"] = "completed"
+        pilot.status(touch=False)
+        self.assertEqual(pilot.charge_hold_owner, pilot.session_operation)
+        pilot.status()
+        self.assertIsNone(pilot.charge_hold_owner)
+        pilot.charge_hold_owner = pilot.session_operation
+        self.assertTrue(pilot.refresh_session(pilot.session_operation))
+        self.assertIsNone(pilot.charge_hold_owner)
+
     def test_requires_stopped_pilot_and_operator_confirmation(self):
         pilot = self.make_pilot()
         with self.assertRaises(ValueError):

@@ -196,6 +196,11 @@ const selectedLanguage = new URLSearchParams(location.search).get("lang");
 if (selectedLanguage === "en" || selectedLanguage === "pl") loonaLanguage = selectedLanguage;
 function tr(text) { return loonaLanguage === "en" ? (LOONA_EN[text] ?? LOONA_EN[text.trim()] ?? text) : text; }
 const ROBOT_EN = Object.entries({
+  "Poczekaj na potwierdzenie bieżącego ustawienia.": "Wait for the current setting to be confirmed.",
+  "Loona potwierdziła ustawienie camera.": "Loona confirmed the camera setting.",
+  "Loona potwierdziła ustawienie microphone.": "Loona confirmed the microphone setting.",
+  "Loona potwierdziła ustawienie voice_interaction.": "Loona confirmed the voice interaction setting.",
+  "Loona potwierdziła ustawienie ai_draw.": "Loona confirmed the AI drawing setting.",
   "Brak aktualnej zgody na ruch. Odśwież stan i ponownie wybierz kierunek.": "Motion authorization expired. Refresh the status and select a direction again.",
   "Wygasła zgoda na ruch lub zmieniła się sesja.": "Motion authorization expired or the session changed.",
   "Nie uruchomiono nadzoru STOP.": "Could not start the STOP watchdog.",

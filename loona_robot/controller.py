@@ -144,6 +144,7 @@ class Pilot:
         self.moving = False
         self.pending = None
         self.pending_archive = None
+        self.settings_operation = None
         self.closing_operation = None
         self.worker = None
         self.session_operation = None
@@ -194,16 +195,24 @@ class Pilot:
                 break
         raise ValueError("Brak aktualnej zgody na ruch. Odśwież stan i ponownie wybierz kierunek.")
 
+    def settings_pending(self):
+        return self.settings_operation is not None and self.settings_operation["state"] in ("queued", "sent")
+
+    def touch_session(self, now):
+        self.last_seen = now
+        if not self.charging_active():
+            self.charge_hold_owner = None
+
     def status(self, *, touch=True):
         with self.lock:
             now = time.monotonic()
             if touch:
-                self.last_seen = now
+                self.touch_session(now)
             return {"phase": self.phase, "mode": self.mode, "posture": self.posture,
                     "movement_token": self._movement_token(now),
                     "charge_cycle": self.charge_cycle.copy() if self.charge_cycle else None,
                     "busy": (self.charging_active() or self.moving or self.blockly_running or self.pending is not None
-                             or self.closing_operation is not None),
+                             or self.settings_pending() or self.closing_operation is not None),
                     "events": list(self.events),
                     "readings": {**self.readings, "age_seconds": max(0.0, now - self.readings_at)}
                     if self.readings is not None else None,
@@ -219,7 +228,7 @@ class Pilot:
             if (not identifier or self.session_operation != identifier or self.session_expiring
                     or self.closing_operation is not None):
                 return False
-            self.last_seen = time.monotonic()
+            self.touch_session(time.monotonic())
             return True
 
     def operation(self, identifier):
@@ -361,6 +370,8 @@ class Pilot:
                     self.pending["enabled"] = enabled
                 self.pending_archive = archive
                 return self.pending.copy()
+            if action in ("privacy", "recharge") and self.settings_pending():
+                raise ValueError("Poczekaj na potwierdzenie bieżącego ustawienia.")
             if action == "recharge":
                 if self.drive_state != "stop_sent":
                     raise ValueError("Najpierw zatrzymaj napęd Loony.")
@@ -368,6 +379,7 @@ class Pilot:
                 values = recharge_settings(settings, message.get("settings") or {})
                 self.pending = self.new_operation(action)
                 self.pending["settings"] = values
+                self.settings_operation = self.pending
                 return self.pending.copy()
             if action == "privacy":
                 key, enabled = message.get("key"), message.get("enabled")
@@ -380,6 +392,7 @@ class Pilot:
                     raise ValueError("Loona nie zwróciła tego ustawienia.")
                 self.pending = self.new_operation(action)
                 self.pending.update(key=key, enabled=enabled)
+                self.settings_operation = self.pending
                 return self.pending.copy()
             if action == "brightness":
                 level = message.get("level")
@@ -410,6 +423,8 @@ class Pilot:
         return bool(self.charge_cycle and self.charge_cycle["phase"] in CHARGE_ACTIVE)
 
     def start_charge_cycle(self, message):
+        if self.settings_pending():
+            raise ValueError("Poczekaj na potwierdzenie bieżącego ustawienia.")
         if (message.get("observed_ready") is not True or self.charging_active()
                 or self.phase != "active" or self.mode != PILOT_MODE or self.drive_state != "stop_sent"
                 or self.pending or self.moving or self.blockly_running or self.media or self.media_request
@@ -617,6 +632,7 @@ class Pilot:
                 self.drive_state = "unknown"
                 self.pending = None
                 self.pending_archive = None
+                self.settings_operation = None
                 self.moving = False
                 self.media_request = None
                 self.media_stopping = None
