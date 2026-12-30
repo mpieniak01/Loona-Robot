@@ -426,6 +426,7 @@ class ChargeCycleTest(unittest.TestCase):
                 patch.object(pilot, "recover_charge_session", return_value="new-owner") as recover:
             operation = pilot.submit("charge-start", {"observed_ready": True})
             self.assertEqual(operation["state"], "confirmed")
+            self.assertEqual(pilot.charge_cycle["previous_session_operation"], "previous-session")
             self.assertIsNone(pilot.status(touch=False)["movement_token"])
             with self.assertRaises(ValueError):
                 pilot.submit("open", {})

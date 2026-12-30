@@ -423,7 +423,7 @@ class Pilot:
         self.charge_cycle = {
             "id": operation["id"], "phase": "releasing", "target_battery": target,
             "battery": None, "mode": None, "detail": "Zwalnianie pilota do dokowania.",
-            "session_operation": None,
+            "session_operation": None, "previous_session_operation": self.session_operation,
         }
         self._tokens.clear()
         self.charge_cancel.clear()

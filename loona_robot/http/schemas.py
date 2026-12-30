@@ -184,6 +184,7 @@ class ChargeCycleStatus(BaseModel):
     mode: int | None
     detail: str
     session_operation: str | None
+    previous_session_operation: str | None = None
 
 
 class Status(BaseModel):
