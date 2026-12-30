@@ -15,10 +15,11 @@ from loona_robot.blockly import DISPLAY_TYPES, MAX_DISPLAY_BYTES, InvalidDisplay
 from loona_robot.controller import BRIGHTNESS_MAX, BRIGHTNESS_MIN, HEAD_ACTIONS, POSE_AXES, PRESET_ACTIONS
 from loona_robot.setup import SetupError, verify_host
 from loona_robot.transport import PILOT_POSE
+from loona_robot.settings import PRIVACY_SWITCHES, RECHARGE_KEYS, RECHARGE_LIMITS
 from .schemas import (
     Action, BlocklyEarLights, Brightness, BrowserSignal, Capabilities, Configuration, DeviceAddress, EventPage,
     MediaEvent, MediaStatus,
-    Movement, Note, Operation, PilotHeartbeat, Pose, Problem, SetupInfo, SetupInput, Show, Status,
+    Movement, Note, Operation, OperatorCommand, PilotHeartbeat, Pose, PrivacySetting, Problem, RechargeSettings, SetupInfo, SetupInput, Show, Status,
 )
 
 API = "/api/v1"
@@ -203,7 +204,18 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
                 "brightness": {"min": BRIGHTNESS_MIN, "max": BRIGHTNESS_MAX},
                 "shows": [101, 201, 301, 401],
                 "blockly_display": True,
+                "privacy_switches": list(PRIVACY_SWITCHES),
+                "recharge_settings": list(RECHARGE_KEYS),
+                "recharge_limits": {key: {"min": low, "max": high} for key, (low, high) in RECHARGE_LIMITS.items()},
                 "media": {"video": True, "listen": True, "talk": True}}
+
+    @router.post("/charging/start", **COMMAND, tags=["Pilot"])
+    def start_charging(body: OperatorCommand, response: Response):
+        return submit("charge-start", response, observed_ready=body.operator_ready)
+
+    @router.post("/charging/cancel", **COMMAND, tags=["Pilot"])
+    def cancel_charging(response: Response):
+        return submit("charge-cancel", response)
 
     @router.post("/status/refresh", **COMMAND, tags=["Stan"])
     def refresh_status(response: Response):
@@ -235,6 +247,15 @@ def _create_router(pilot, setup, *, prefix=API, passive_status=False):
     def brightness(body: Brightness, response: Response):
         """Ustaw jasność ekranu i sprawdź wartość odczytaną z Loony."""
         return submit("brightness", response, level=body.level)
+
+    @router.post("/settings/privacy", **COMMAND, tags=["Pilot"])
+    def privacy(body: PrivacySetting, response: Response):
+        """Ustaw przełącznik prywatności i potwierdź przez odczyt systemowy."""
+        return submit("privacy", response, key=body.key, enabled=body.enabled)
+
+    @router.post("/settings/recharge", **COMMAND, tags=["Pilot"])
+    def recharge(body: RechargeSettings, response: Response):
+        return submit("recharge", response, settings=body.settings)
 
     @router.post("/blockly/ear-lights", **COMMAND, tags=["Pilot"])
     def blockly_ear_lights(body: BlocklyEarLights, response: Response):

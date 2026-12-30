@@ -14,7 +14,16 @@ Loona-Robot to niezależny, nieoficjalny projekt dla robota KEYi Loona. Lokalne 
 
 ![Panel Loony w ciemnym motywie ze stanem robota, podglądem, strzałkami i przyciskiem STOP](docs/panel.png)
 
-*Panel na Windowsie z przykładowym odczytem stanu robota.*
+*Zakładka Pilot w ciemnym motywie z przykładowym odczytem stanu robota.*
+
+Panel ma dwa widoki, które na komputerze wykorzystują responsywny układ dwóch kolumn:
+
+- **Pilot** – kamera i dwukierunkowe audio, stan robota, kierunki jazdy, gotowe akcje, położenie głowy i uszu oraz jasność ekranu.
+- **Ustawienia i dziennik** – konfiguracja połączenia, przełączniki prywatności, odczyt funkcji AI, automatyczne ładowanie i wyjazd, wyświetlanie plików, pokazy oraz historia zdarzeń.
+
+![Ustawienia Loony z przełącznikami prywatności i opcjami ładowania](docs/panel-settings.png)
+
+*Zakładka ustawień z przykładowymi danymi. Oba widoki mają wspólne sterowanie sesją oraz STOP (Esc). Przełączanie zakładek zachowuje aktywny podgląd i treść rozpoczętych formularzy. Przewijana jest cała strona, a dziennik można rozwinąć do wszystkich zachowanych zdarzeń.*
 
 W aktywnej sesji pilota można ustawić pochylenie głowy i każde ucho osobno. Suwak jasności ekranu obsługuje `10–100` i odczytuje wartość ustawioną przez Loonę. Przy próbie z `0` firmware `1.5.22` zwrócił `10`. Suwaki pozycji używają jednostek protokołu.
 
@@ -54,7 +63,7 @@ Internet jest potrzebny do pobrania pakietów. Node.js służy wyłącznie do sp
 
 1. Powiąż robota ze swoim kontem w Hello Loona. Podłącz robota i komputer do tej samej sieci. Adres robota znajdziesz na liście urządzeń routera.
 2. Przygotuj lokalne pliki TLS: zaufany CA, certyfikat klienta akceptowany przez Loonę i pasujący klucz prywatny. Domyślne ścieżki podano w tabeli poniżej. Jeśli używasz innych plików, wpisz ich ścieżki w sekcji `[tls]` pliku `loona.local.toml`. [Przykładowa konfiguracja](loona.example.toml)
-3. Uruchom panel i otwórz **Konfigurację Loony**. Wpisz adres, wybierz **Sprawdź urządzenie** i potwierdź wyświetlony odcisk.
+3. Uruchom panel i otwórz **Ustawienia i dziennik → Konfiguracja Loony**. Przy pierwszym uruchomieniu widok konfiguracji otwiera się automatycznie. Wpisz adres, wybierz **Sprawdź urządzenie** i potwierdź wyświetlony odcisk.
 4. Wybierz zapisane konto albo podaj region, e-mail i hasło do Hello Loona. Jeżeli chcesz zapamiętać ustawienia, zaznacz odpowiednią opcję przed wybraniem **Sprawdź konto i połącz**. Panel weryfikuje profil na robocie przed zapisaniem adresu, odcisku i profilu do TOML.
 
 Konfigurację można też przejść w terminalu za pomocą `.\start.ps1 -Setup`. Przed użyciem poniższych poleceń uruchom `.\start.ps1 -InstallOnly`. Polecenie `.\.venv\Scripts\python.exe -m loona_api login` loguje do KEYi i zapisuje osobny profil konta, a `.\.venv\Scripts\python.exe -m loona_api fingerprint --host ADRES` odczytuje odcisk robota. Logowanie nowego konta wymaga dostępu do usługi KEYi. Hasło jest używane do żądania logowania i nie jest zapisywane lokalnie.
@@ -99,11 +108,29 @@ py -3.13 -m loona_status
 
 Oba polecenia przyjmują `--config ŚCIEŻKA`. Pierwsze sprawdza lokalne ścieżki, CA, certyfikat klienta i pasujący klucz. Drugie dodatkowo weryfikuje certyfikat robota i autoryzację konta. Gdy brakuje pliku, sprawdź ustawienie TOML wskazane w błędzie. Gdy robot nie odpowiada, sprawdź, czy jest wybudzony, czy adres jest aktualny i czy wcześniejsza sesja pilota została zamknięta. Gdy odcisk się różni, zweryfikuj urządzenie przed zmianą ustawień.
 
-Otwórz sesję pilota, aby sterować robotem lub uruchomić kamerę. Przed jazdą potwierdź wolne miejsce wokół robota. **STOP** przerywa bieżące polecenie. Zamknięcie pilota może przywrócić autonomię Loony. Aby użyć mikrofonu, przytrzymaj przycisk mówienia. Pokazy używają osobnej sesji i są dostępne po zamknięciu pilota.
+Otwórz sesję pilota, aby sterować robotem lub uruchomić kamerę. Przed jazdą potwierdź wolne miejsce wokół robota. **STOP** przerywa bieżące polecenie. Zamknięcie pilota może przywrócić autonomię Loony. Aby użyć mikrofonu, przytrzymaj przycisk mówienia. Pokazy używają osobnej sesji i są dostępne w sekcji **Ustawienia i dziennik → Ekran i pokazy** po zamknięciu pilota.
 
 Przed wyświetleniem JPG lub MP4 ustaw Loonę na podłodze i zostaw wokół niej
 wolne miejsce. Wyświetlanie wymaga zatrzymanego napędu i chwilowego przejścia
 z pilota do Blockly. Przejście w docelowym panelu wymaga odbioru na robocie.
+
+## Ładowanie i automatyczny powrót pilota
+
+W sekcji **Ustawienia i dziennik → Autonomia i ładowanie** można zmienić automatyczne ładowanie, ładowanie przy braku
+interakcji, progi baterii, priorytet, automatyczny wyjazd i wyjazd po przywitaniu
+oraz godziny ciszy. Zapis jest potwierdzany przez ponowny odczyt urządzenia.
+
+Włącz automatyczny wyjazd i ustaw próg baterii. Zatrzymaj pilota, zamknij
+podgląd i rozpocznij cykl ładowania, potwierdzając gotową stację oraz bezpieczny
+przejazd pod nadzorem. Powiedz „Hello Loona, go to charging” lub poczekaj na
+automatyczne dokowanie. Backend obserwuje tryb ładowania (18000), toleruje
+utratę sieci i po dwóch świeżych odczytach wyjazdu z osiągniętym progiem
+odzyskuje pilota oraz wysyła STOP. Cykl działa po zamknięciu strony, gdy backend
+pozostaje uruchomiony. Panel pokazuje ostatnią potwierdzoną baterię. Można
+przerwać cykl i zlecić wcześniejsze odzyskanie sesji. Nagłówek pilota pokazuje postęp ładowania i umożliwia przejście do ustawień ładowania.
+
+Trasy API pod `/api/v1`: `POST /settings/recharge`, `POST /charging/start`
+z `operator_ready: true`, `POST /charging/cancel` oraz `GET /status`.
 
 ## API v1
 

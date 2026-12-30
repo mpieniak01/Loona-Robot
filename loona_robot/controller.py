@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from loona_robot.transport import (MOVEMENTS, PILOT_MODE, PILOT_POSE, PILOT_SPEED, PROFILE, PULSE_SECONDS,
                               Reader, authenticate, protocol, system_info_values)
+from .settings import PRIVACY_SWITCHES, recharge_matches, recharge_settings, system_settings_values
 from .setup import Setup, connect_device, device_settings, read_local_config
 from .media import CameraSession, Video, wrtc
 from .blockly import DISPLAY_TIMEOUT, ProgramCancelled, display_archive, run_ear_lights, run_program
@@ -23,6 +24,8 @@ MOVEMENT_TOKEN_SECONDS = 1.5
 MOVEMENT_QUEUE_SECONDS = 0.350
 BLOCKLY_ACTIONS = ("blockly-ear-lights", "blockly-display")
 READINGS_INTERVAL = 15
+CHARGING_MODE = 18000
+CHARGE_ACTIVE = {'releasing', 'waiting_for_dock', 'charging', 'recovering'}
 BRIGHTNESS_MIN = 10
 BRIGHTNESS_MAX = 100
 OPERATIONS_LIMIT = 150
@@ -141,6 +144,7 @@ class Pilot:
         self.moving = False
         self.pending = None
         self.pending_archive = None
+        self.settings_operation = None
         self.closing_operation = None
         self.worker = None
         self.session_operation = None
@@ -155,6 +159,11 @@ class Pilot:
         self.media_request = None
         self.media_stopping = None
         self.blockly_running = False
+        self.charge_cycle = None
+        self.charge_worker = None
+        self.charge_cancel = threading.Event()
+        self.charge_shutdown = threading.Event()
+        self.charge_hold_owner = None
 
     def log(self, message):
         self.event_number += 1
@@ -167,7 +176,7 @@ class Pilot:
     def _movement_token(self, now):
         if (not self.session_operation or self.phase != "active" or self.mode != PILOT_MODE or self.posture == 40000
                 or self.pending or self.moving or self.blockly_running or self._drive_failed
-                or self.session_expiring or self.closing_operation):
+                or self.session_expiring or self.closing_operation or self.charging_active()):
             return None
         token = str(uuid4())
         self._tokens.append((token, self.session_operation, now + MOVEMENT_TOKEN_SECONDS))
@@ -186,15 +195,24 @@ class Pilot:
                 break
         raise ValueError("Brak aktualnej zgody na ruch. Odśwież stan i ponownie wybierz kierunek.")
 
+    def settings_pending(self):
+        return self.settings_operation is not None and self.settings_operation["state"] in ("queued", "sent")
+
+    def touch_session(self, now):
+        self.last_seen = now
+        if not self.charging_active():
+            self.charge_hold_owner = None
+
     def status(self, *, touch=True):
         with self.lock:
             now = time.monotonic()
             if touch:
-                self.last_seen = now
+                self.touch_session(now)
             return {"phase": self.phase, "mode": self.mode, "posture": self.posture,
                     "movement_token": self._movement_token(now),
-                    "busy": (self.moving or self.blockly_running or self.pending is not None
-                             or self.closing_operation is not None),
+                    "charge_cycle": self.charge_cycle.copy() if self.charge_cycle else None,
+                    "busy": (self.charging_active() or self.moving or self.blockly_running or self.pending is not None
+                             or self.settings_pending() or self.closing_operation is not None),
                     "events": list(self.events),
                     "readings": {**self.readings, "age_seconds": max(0.0, now - self.readings_at)}
                     if self.readings is not None else None,
@@ -210,7 +228,7 @@ class Pilot:
             if (not identifier or self.session_operation != identifier or self.session_expiring
                     or self.closing_operation is not None):
                 return False
-            self.last_seen = time.monotonic()
+            self.touch_session(time.monotonic())
             return True
 
     def operation(self, identifier):
@@ -246,7 +264,8 @@ class Pilot:
 
     def update_readings(self, robot, *, received=False):
         readings = {"battery": robot.battery, "firmware": robot.firmware, "volume": robot.volume,
-                    "brightness": robot.brightness, "mode": robot.mode, "posture": robot.posture}
+                    "brightness": robot.brightness, "mode": robot.mode, "posture": robot.posture,
+                    "settings": getattr(robot, "settings", None)}
         if all(value is None for value in readings.values()):
             return
         changed = self.readings is None or any(self.readings.get(key) != value for key, value in readings.items())
@@ -260,6 +279,18 @@ class Pilot:
         if action == "blockly-display":
             archive = display_archive(message.get("content_type"), message.get("data"))
         with self.lock:
+            if action == "charge-start":
+                return self.start_charge_cycle(message)
+            if action == "charge-cancel" or (action == "stop" and self.charging_active()
+                                                and threading.current_thread() is not self.charge_worker):
+                if not self.charging_active():
+                    raise ValueError("Brak bieżącego cyklu ładowania.")
+                self.charge_cancel.set()
+                operation = self.new_operation(action)
+                self.set_operation(operation, "confirmed", "Zlecono odzyskanie sesji.")
+                return operation.copy()
+            if self.charging_active() and threading.current_thread() is not self.charge_worker and action != "note":
+                raise ValueError("Trwa cykl ładowania. Użyj przycisku odzyskania sesji.")
             if action == "note":
                 note = message.get("text")
                 if not isinstance(note, str) or not note.strip() or len(note) > 280:
@@ -320,11 +351,11 @@ class Pilot:
                 self.worker.start()
                 return operation.copy()
             if (action not in MOVEMENTS and action not in PRESET_ACTIONS and action not in HEAD_ACTIONS
-                    and action not in ("stand", "pose", "brightness", *BLOCKLY_ACTIONS)):
+                    and action not in ("stand", "pose", "brightness", "privacy", "recharge", *BLOCKLY_ACTIONS)):
                 raise ValueError("Nieznana akcja.")
             if self.phase != "active" or self.mode != PILOT_MODE or self.pending or self.moving:
                 raise ValueError("Poczekaj na gotową sesję i zakończenie poprzedniej komendy.")
-            if self.posture == 40000 and action not in ("stand", "brightness", *BLOCKLY_ACTIONS):
+            if self.posture == 40000 and action not in ("stand", "brightness", "privacy", "recharge", *BLOCKLY_ACTIONS):
                 raise ValueError("Loona zgłosiła złożoną postawę. Najpierw użyj przycisku Wstań.")
             if action == "stand" and self.posture != 40000:
                 raise ValueError("Przycisk Wstań jest dostępny po sygnale 40000.")
@@ -338,6 +369,30 @@ class Pilot:
                 if archive is None:
                     self.pending["enabled"] = enabled
                 self.pending_archive = archive
+                return self.pending.copy()
+            if action in ("privacy", "recharge") and self.settings_pending():
+                raise ValueError("Poczekaj na potwierdzenie bieżącego ustawienia.")
+            if action == "recharge":
+                if self.drive_state != "stop_sent":
+                    raise ValueError("Najpierw zatrzymaj napęd Loony.")
+                settings = (self.readings or {}).get("settings") or {}
+                values = recharge_settings(settings, message.get("settings") or {})
+                self.pending = self.new_operation(action)
+                self.pending["settings"] = values
+                self.settings_operation = self.pending
+                return self.pending.copy()
+            if action == "privacy":
+                key, enabled = message.get("key"), message.get("enabled")
+                if key not in PRIVACY_SWITCHES or type(enabled) is not bool:
+                    raise ValueError("Nieobsługiwane ustawienie prywatności.")
+                if self.drive_state != "stop_sent":
+                    raise ValueError("Najpierw zatrzymaj napęd Loony.")
+                settings = (self.readings or {}).get("settings") or {}
+                if key not in settings:
+                    raise ValueError("Loona nie zwróciła tego ustawienia.")
+                self.pending = self.new_operation(action)
+                self.pending.update(key=key, enabled=enabled)
+                self.settings_operation = self.pending
                 return self.pending.copy()
             if action == "brightness":
                 level = message.get("level")
@@ -363,6 +418,116 @@ class Pilot:
             else:
                 self.pending = self.new_operation(action)
             return self.pending.copy()
+
+    def charging_active(self):
+        return bool(self.charge_cycle and self.charge_cycle["phase"] in CHARGE_ACTIVE)
+
+    def start_charge_cycle(self, message):
+        if self.settings_pending():
+            raise ValueError("Poczekaj na potwierdzenie bieżącego ustawienia.")
+        if (message.get("observed_ready") is not True or self.charging_active()
+                or self.phase != "active" or self.mode != PILOT_MODE or self.drive_state != "stop_sent"
+                or self.pending or self.moving or self.blockly_running or self.media or self.media_request
+                or self.media_stopping or self.closing_operation or self.session_expiring):
+            raise ValueError("Potwierdź wolny przejazd, zatrzymaj robota i zamknij audio/wideo.")
+        settings = (self.readings or {}).get("settings") or {}
+        if settings.get("is_auto_drive_out") is not True:
+            raise ValueError("Włącz automatyczny wyjazd po naładowaniu.")
+        target = recharge_settings(settings, {"is_auto_drive_out": True})["auto_exit_charge_max_battery"]
+        operation = self.new_operation("charge-start")
+        self.charge_cycle = {
+            "id": operation["id"], "phase": "releasing", "target_battery": target,
+            "battery": None, "mode": None, "detail": "Zwalnianie pilota do dokowania.",
+            "session_operation": None, "previous_session_operation": self.session_operation,
+        }
+        self._tokens.clear()
+        self.charge_cancel.clear()
+        self.charge_shutdown.clear()
+        self.set_operation(operation, "confirmed", "Uruchomiono monitorowanie ładowania.")
+        self.charge_worker = threading.Thread(target=self.monitor_charge_cycle, daemon=True, name="loona-charge")
+        self.charge_worker.start()
+        return operation.copy()
+
+    def charge_update(self, **values):
+        with self.lock:
+            self.charge_cycle.update(values)
+
+    def charge_command(self, action, *, wait_idle=False):
+        operation = self.submit(action, {})
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not self.charge_shutdown.is_set():
+            record = self.operation(operation["id"])
+            status = self.status(touch=action in ("open", "stop"))
+            if record and record["state"] in {"failed", "cancelled"}:
+                return None
+            if (record and record["state"] in {"confirmed", "completed"}
+                    and (not wait_idle or status["phase"] == "idle")):
+                return record
+            self.charge_shutdown.wait(0.2)
+        return None
+
+    def recover_charge_session(self):
+        self.charge_update(phase="recovering", detail="Odzyskiwanie pilota i potwierdzanie STOP.")
+        for _ in range(5):
+            if self.charge_shutdown.is_set():
+                return None
+            if self.status(touch=False)["phase"] == "idle":
+                owner = self.charge_command("open")
+                if owner:
+                    stopped = self.charge_command("stop")
+                    with self.lock:
+                        if (stopped and self.phase == "active" and self.mode == PILOT_MODE
+                                and self.drive_state == "stop_sent" and self.session_operation == owner["id"]):
+                            self.charge_hold_owner = owner["id"]
+                            return owner["id"]
+                if self.status(touch=False)["phase"] == "active":
+                    self.charge_command("close", wait_idle=True)
+            self.charge_shutdown.wait(12)
+        return None
+
+    def monitor_charge_cycle(self):
+        try:
+            if not self.charge_command("close", wait_idle=True):
+                raise ValueError("Nie potwierdzono zwolnienia pilota.")
+            self.charge_update(phase="waiting_for_dock", detail="Oczekiwanie na dokowanie Loony.")
+            # A fresh charging mode is required before a departure can be inferred.
+            charging_seen = False
+            departure_samples = 0
+            deadline = time.monotonic() + 8 * 3600
+            while not self.charge_cancel.is_set() and not self.charge_shutdown.is_set():
+                if time.monotonic() >= deadline:
+                    raise ValueError("Upłynął czas oczekiwania na zakończenie ładowania.")
+                before = self.readings_at
+                reading = self.charge_command("read-state", wait_idle=True)
+                with self.lock:
+                    sample = self.readings or {}
+                    battery, mode = sample.get("battery"), sample.get("mode")
+                    fresh = reading and self.readings_at != before and type(battery) is int and type(mode) is int
+                if fresh:
+                    self.charge_update(battery=battery, mode=mode)
+                    if mode == CHARGING_MODE:
+                        charging_seen = True
+                        departure_samples = 0
+                        self.charge_update(phase="charging", detail="Loona potwierdziła tryb ładowania.")
+                    elif charging_seen and battery >= self.charge_cycle["target_battery"] and mode in (1, 3000):
+                        departure_samples += 1
+                        if departure_samples >= 2:
+                            break
+                    else:
+                        departure_samples = 0
+                else:
+                    departure_samples = 0
+                self.charge_cancel.wait(15)
+            if self.charge_shutdown.is_set():
+                return
+            owner = self.recover_charge_session()
+            if not owner:
+                raise ValueError("Nie udało się odzyskać pilota i potwierdzić STOP.")
+            cancelled = self.charge_cancel.is_set()
+            self.charge_update(phase="cancelled" if cancelled else "completed",
+                               session_operation=owner, detail="Odzyskano pilota. Wysłano STOP.")
+        except (ValueError, OSError) as error:
+            self.charge_update(phase="failed", detail=str(error))
 
     def submit_interrupt(self, action):
         self._tokens.clear()
@@ -459,6 +624,7 @@ class Pilot:
                                        failure or "Sesja się zakończyła.")
                 self.phase = "idle"
                 self.session_operation = None
+                self.charge_hold_owner = None
                 self._tokens.clear()
                 self._drive_failed = False
                 self.session_expiring = False
@@ -466,6 +632,7 @@ class Pilot:
                 self.drive_state = "unknown"
                 self.pending = None
                 self.pending_archive = None
+                self.settings_operation = None
                 self.moving = False
                 self.media_request = None
                 self.media_stopping = None
@@ -742,13 +909,15 @@ class Pilot:
         travel = standing = refresh = opening_media = command = media_command = None
         refresh_deadline = standing_deadline = brightness_deadline = 0.0
         brightness_change = None
+        privacy_change = None
+        privacy_deadline = privacy_next_read = 0.0
         refreshed = set()
         failed = False
 
         missing_close = False
 
         def receive(frame):
-            nonlocal brightness_change, missing_close
+            nonlocal brightness_change, privacy_change, missing_close
             if frame.command in READING_COMMANDS:
                 with self.lock:
                     self.update_readings(robot, received=True)
@@ -760,6 +929,16 @@ class Pilot:
                     self.set_operation(brightness_change, "confirmed", detail)
                     self.log(detail)
                     brightness_change = None
+                if privacy_change:
+                    settings = system_settings_values(frame)
+                    if settings is not None and (
+                            recharge_matches(settings, privacy_change["settings"])
+                            if privacy_change["action"] == "recharge"
+                            else settings.get(privacy_change["key"]) is privacy_change["enabled"]):
+                        detail = "Loona potwierdziła ustawienia ładowania." if privacy_change["action"] == "recharge" else f"Loona potwierdziła ustawienie {privacy_change['key']}."
+                        self.set_operation(privacy_change, "confirmed", detail)
+                        self.log(detail)
+                        privacy_change = None
                 if missing_close and self.media and self.media.phase == "connecting":
                     command, data = self.media.parse(frame)
                     if (command == wrtc.SUB_SESSION and data.get("session_type") == wrtc.ST_STOPPED
@@ -816,12 +995,16 @@ class Pilot:
                     if brightness_change and now >= brightness_deadline:
                         self.set_operation(brightness_change, "failed", "Loona nie potwierdziła ustawienia jasności.")
                         brightness_change = None
+                    if privacy_change and now >= privacy_deadline:
+                        self.set_operation(privacy_change, "failed", "Loona nie potwierdziła ustawienia.")
+                        privacy_change = None
                     if interrupted:
                         self._tokens.clear()
                     command, self.pending = self.pending, None
                     archive, self.pending_archive = self.pending_archive, None
                     action = command["action"] if command else None
-                    expired = now - self.last_seen > PANEL_TIMEOUT
+                    expired = (now - self.last_seen > PANEL_TIMEOUT
+                               and not (self.session_operation and self.charge_hold_owner == self.session_operation))
                     self.session_expiring = expired
                     start_move = ((action in MOVEMENTS or action in PRESET_ACTIONS)
                                   and not deadline and not interrupted and not expired)
@@ -905,7 +1088,22 @@ class Pilot:
                     if action == "read-state":
                         with self.lock:
                             self.set_operation(refresh, "sent", "Wysłano zapytania o stan.")
-                if action == "brightness":
+                if action in ("privacy", "recharge"):
+                    with self.lock:
+                        self.set_operation(privacy_change, "cancelled", "Zastąpiono ustawienie.")
+                        privacy_change, privacy_deadline = command, now + 5
+                        privacy_next_read = now + 1
+                    if action == "recharge":
+                        robot.set_recharge(command["settings"])
+                    else:
+                        robot.set_privacy(command["key"], command["enabled"])
+                    robot.request_system_info()
+                    with self.lock:
+                        self.set_operation(privacy_change, "sent", "Wysłano ustawienie.")
+                elif privacy_change and now >= privacy_next_read and action is None:
+                    robot.request_system_info()
+                    privacy_next_read = now + 1
+                elif action == "brightness":
                     with self.lock:
                         self.set_operation(brightness_change, "cancelled", "Zastąpiono ustawienie jasności.")
                         brightness_change, brightness_deadline = command, now + 4
@@ -1029,7 +1227,7 @@ class Pilot:
         except (OSError, ValueError, TypeError) as error:
             failed = True
             with self.lock:
-                for operation in (command, travel, standing, refresh, opening_media, media_command, brightness_change):
+                for operation in (command, travel, standing, refresh, opening_media, media_command, brightness_change, privacy_change):
                     self.set_operation(operation, "failed", str(error))
                 self.set_operation(self.closing_operation, "failed", str(error))
             raise
@@ -1045,7 +1243,7 @@ class Pilot:
                     if failed:
                         self._drive_failed = True
                         self.drive_state = "unknown"
-                    for operation in (standing, refresh, opening_media, brightness_change):
+                    for operation in (standing, refresh, opening_media, brightness_change, privacy_change):
                         self.set_operation(operation, "cancelled", "Sesja się zakończyła.")
 
     def stop_wheels(self, robot, *, cancel_action=False):
@@ -1063,6 +1261,10 @@ class Pilot:
                      "sesja pozostaje otwarta")
 
     def close(self, *, timeout=15):
+        self.charge_shutdown.set()
+        self.charge_cancel.set()
+        if self.charge_worker and self.charge_worker.is_alive():
+            self.charge_worker.join(timeout=timeout)
         with self.lock:
             worker = self.worker
             if self.phase != "idle":

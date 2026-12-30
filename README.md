@@ -12,9 +12,18 @@ The project uses its own LAN client and WebRTC signaling. Device status, steerin
 
 Loona-Robot is an independent, unofficial project for the KEYi Loona robot. Its local API and web panel let you check your robot's status, drive it, use its camera and two-way audio, and start preset actions from Windows.
 
-![Loona web panel in dark mode with robot status, camera controls, directional controls, and STOP](docs/panel.png)
+![Loona web panel in dark mode with robot status, camera controls, directional controls, and STOP](docs/panel-en.png)
 
-*The Windows panel shown with example device readings.*
+*Pilot view in the dark theme with example device readings.*
+
+The panel has two views, each with a responsive two-column layout on desktop:
+
+- **Pilot** – camera and two-way audio, live status, directional controls, quick actions, head and ear position, and screen brightness.
+- **Settings and activity** – local device setup, privacy switches, read-only AI settings, automatic charging and departure, screen playback, shows, and the activity journal.
+
+![Loona settings and activity view with privacy and charging controls](docs/panel-settings-en.png)
+
+*Settings and activity view with example device readings. Both views share the same session controls and STOP (Esc). Switching views preserves the active camera and form drafts. The page scrolls as a whole; the journal can be expanded to show all retained events.*
 
 In an active pilot session, set head pitch and each ear independently. The screen brightness control supports `10–100` and checks the value reported by Loona. On firmware `1.5.22`, writing `0` returned `10`. The position sliders use protocol units.
 
@@ -53,7 +62,7 @@ Internet access is needed to download packages. Node.js is used only for the Jav
 
 1. Pair the robot with your account in Hello Loona. Connect the robot and computer to the same network. Find the robot's address in the router's device list.
 2. Prepare the local TLS files: a trusted CA, a client certificate accepted by Loona, and the matching private key. The table below lists the default paths. To use other paths, set them in the `[tls]` section of `loona.local.toml`. [Example configuration](loona.example.toml)
-3. Start the panel and open **Loona setup**. Enter the address, select **Inspect device**, and confirm the displayed fingerprint.
+3. Start the panel and open **Settings and activity → Loona setup**. On a first launch the setup view opens automatically. Enter the address, select **Inspect device**, and confirm the displayed fingerprint.
 4. Select a saved account or enter your Hello Loona region, email address, and password. To keep the settings between runs, select the option to save them before connecting. The panel verifies the account on the robot before saving its address, fingerprint, and profile to TOML.
 
 Use `.\start.ps1 -Setup` to complete setup in the terminal. For the individual commands below, first run `.\start.ps1 -InstallOnly`. The command `.\.venv\Scripts\python.exe -m loona_api login` signs in to KEYi and saves a separate account profile. Use `.\.venv\Scripts\python.exe -m loona_api fingerprint --host ADDRESS` to read the robot's fingerprint. Signing in to a new account requires access to the KEYi service. The password is only used for the sign-in request.
@@ -98,11 +107,32 @@ py -3.13 -m loona_status
 
 Both commands accept `--config PATH`. The offline check verifies the paths, CA, client certificate and matching key. The live read additionally checks the robot's certificate and account authorization. If a file is missing, check the TOML setting named in the error. If the robot does not respond, check that it is awake, that its address is current and that another pilot session is closed. If the fingerprint differs, verify the device before updating the configuration.
 
-Open a pilot session to drive the robot or start the camera. Confirm there is clear space before driving. **STOP** cancels the current command. Closing the pilot session can return Loona to autonomous operation. Hold the talk button to use the microphone. Talent shows use their own session and can be started from the disconnected pilot screen.
+Open a pilot session to drive the robot or start the camera. Confirm there is clear space before driving. **STOP** cancels the current command. Closing the pilot session can return Loona to autonomous operation. Hold the talk button to use the microphone. Talent shows use their own session and can be started under **Settings and activity → Screen and shows** after closing the pilot.
 
 For JPG or MP4 playback, keep Loona on the floor with space around it. Playback
 requires an idle drive and briefly leaves pilot mode to enter Blockly. The final
 panel's mode transition still needs acceptance on the physical robot.
+
+## Charging and automatic pilot recovery
+
+Under **Settings and activity → Autonomy and charging**, the operator can configure automatic or idle charging,
+battery thresholds, charging priority, automatic departure, greeting departure,
+and quiet hours. Updated settings are read back from the robot.
+
+Enable automatic departure and set its battery threshold to start a charging
+cycle from a stopped pilot with audio/video closed. Confirm that the station
+is ready, the path is clear and the robot is supervised. The cycle releases
+the pilot for firmware-controlled docking. Say “Hello Loona, go to charging”
+or wait for automatic docking. The backend checks the charging mode (18000),
+tolerates network loss during charging, and waits for two fresh observations
+of departure at or above the configured threshold. It then opens the pilot
+and sends STOP. The cycle keeps running if the web page is closed, provided
+the backend remains running. The panel displays the last confirmed battery.
+The pilot header shows charging progress and links to the charging view. Use **Cancel and recover pilot** to request early recovery.
+
+The corresponding endpoints are `POST /api/v1/settings/recharge`,
+`POST /api/v1/charging/start` (with `operator_ready: true`),
+`POST /api/v1/charging/cancel` and `GET /api/v1/status`.
 
 ## Use the API
 

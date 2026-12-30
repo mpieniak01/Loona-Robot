@@ -45,160 +45,213 @@
   <main>
     <div class="page-heading">
       <h1>Pilot Loony</h1>
-      <div class="button-row" aria-label="Sesja robota">
+      <div class="button-row session-actions" aria-label="Sesja robota">
+        <button type="button" class="button charge-overview" id="charge-overview" hidden></button>
         <button type="button" class="button" id="read-state" disabled>Odczytaj stan</button>
         <button type="button" class="button accent" id="session" disabled>Otwórz sesję</button>
+        <button type="button" class="button emergency" id="stop-global" aria-keyshortcuts="Escape" disabled>STOP <span class="stop-shortcut">Esc</span></button>
       </div>
     </div>
     <p class="feedback" id="feedback" role="status" hidden></p>
 
-    <details class="card setup-card" id="setup-card" hidden>
-      <summary>Konfiguracja Loony</summary>
-      <form id="setup-form" class="card-body">
-        <label for="setup-host">Adres Loony</label>
-        <div class="button-row">
-          <input id="setup-host" autocomplete="off" maxlength="253" required>
-          <button type="button" class="button" id="inspect-device">Sprawdź urządzenie</button>
-        </div>
-        <code id="setup-fingerprint" hidden></code>
-        <label class="setup-check"><input id="trust-device" type="checkbox" required> Potwierdzam, że to moja Loona</label>
-        <label for="setup-account">Konto Hello Loona</label>
-        <select id="setup-account">
-          <option value="saved">Użyj istniejącego profilu</option>
-          <option value="new">Zaloguj się do konta</option>
-        </select>
-        <div class="setup-credentials" id="setup-credentials" hidden>
-          <label for="setup-region">Region konta</label>
-          <select id="setup-region"><option>EU</option><option>US</option><option>JP</option><option>CN</option></select>
-          <label for="setup-email">E-mail</label>
-          <input type="email" id="setup-email" autocomplete="off" maxlength="254">
-          <label for="setup-password">Hasło</label>
-          <input type="password" id="setup-password" autocomplete="off" maxlength="512">
-        </div>
-        <label class="setup-check"><input id="remember-setup" type="checkbox"> Zapisz profil, adres i odcisk na tym komputerze</label>
-        <p class="secondary">Bez zapisu konfiguracja działa do zamknięcia usługi. Hasło jest używane jednorazowo do logowania w KEYi.</p>
-        <button type="submit" class="button accent" id="apply-setup" disabled>Sprawdź konto i połącz</button>
-        <p id="setup-result" role="status"></p>
-      </form>
-    </details>
+    <nav class="tabs" role="tablist" aria-label="Widoki panelu">
+      <button type="button" role="tab" id="pilot-tab" aria-controls="pilot-view" aria-selected="true">Pilot</button>
+      <button type="button" role="tab" id="settings-tab" aria-controls="settings-view" aria-selected="false" tabindex="-1">Ustawienia i dziennik</button>
+    </nav>
 
-    <div class="dashboard">
-      <section class="card camera-card" aria-labelledby="camera-heading">
-        <div class="card-header">
-          <div>
-            <h2 id="camera-heading">Kamera i audio</h2>
-            <span class="secondary" id="media-state" role="status">Wyłączone</span>
+    <div class="dashboard" id="pilot-view" role="tabpanel" aria-labelledby="pilot-tab">
+      <div class="column pilot-left">
+        <section class="card camera-card" aria-labelledby="camera-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="camera-heading">Kamera i audio</h2>
+              <span class="secondary" id="media-state" role="status">Wyłączone</span>
+            </div>
+            <div class="button-row camera-buttons">
+              <button type="button" class="button" id="restart-media" hidden disabled>Wznów</button>
+              <button type="button" class="button dark" id="media-toggle" disabled>Uruchom podgląd</button>
+            </div>
           </div>
-          <div class="button-row camera-buttons">
-            <button type="button" class="button" id="restart-media" hidden disabled>Wznów</button>
-            <button type="button" class="button dark" id="media-toggle" disabled>Uruchom podgląd</button>
+          <div class="camera-stage">
+            <div class="camera-empty" id="camera-empty">
+              <span class="camera-icon" aria-hidden="true"></span>
+              <p id="camera-placeholder">Otwórz sesję pilota, aby uruchomić podgląd.</p>
+            </div>
+            <iframe title="Podgląd, odsłuch i mikrofon Loony" id="media-player" allow="microphone" hidden></iframe>
           </div>
-        </div>
-        <div class="camera-stage">
-          <div class="camera-empty" id="camera-empty">
-            <span class="camera-icon" aria-hidden="true"></span>
-            <p id="camera-placeholder">Otwórz sesję pilota, aby uruchomić podgląd.</p>
+        </section>
+        <section class="card state-card" aria-labelledby="state-heading">
+          <div class="card-header">
+            <h2 id="state-heading">Stan Loony</h2>
+            <span class="secondary" id="sample-time">Czeka na odczyt</span>
           </div>
-          <iframe title="Podgląd, odsłuch i mikrofon Loony" id="media-player" allow="microphone" hidden></iframe>
-        </div>
-      </section>
 
-      <section class="card controls-card" aria-labelledby="control-heading">
-        <div class="card-header">
-          <h2 id="control-heading">Sterowanie</h2>
-          <span class="secondary" id="drive-state">Stan kół nieznany</span>
-        </div>
-        <div class="card-body">
-          <div class="drive-pad" role="group" aria-label="Kierunki jazdy">
-            <button type="button" class="direction forward" data-direction="forward" disabled><span aria-hidden="true">↑</span>Przód</button>
-            <button type="button" class="direction left" data-direction="left" disabled><span aria-hidden="true">←</span>Lewo</button>
-            <button type="button" class="stop" id="stop" disabled>
-              <span class="stop-mark" aria-hidden="true"></span><strong>STOP</strong><small>Esc</small>
-            </button>
-            <button type="button" class="direction right" data-direction="right" disabled><span aria-hidden="true">→</span>Prawo</button>
-            <button type="button" class="direction backward" data-direction="backward" disabled><span aria-hidden="true">↓</span>Tył</button>
-          </div>
-          <label class="ready">
-            <input id="operator-ready" type="checkbox">
-            <span>Loona stoi na podłodze i ma wokół wolne miejsce.</span>
-          </label>
-          <button type="button" class="button wide" id="stand" hidden disabled>Wstań</button>
-        </div>
-      </section>
-
-      <section class="card state-card" aria-labelledby="state-heading">
-        <div class="card-header">
-          <h2 id="state-heading">Stan Loony</h2>
-          <span class="secondary" id="sample-time">Czeka na odczyt</span>
-        </div>
-          <div class="brightness-control" id="brightness-control" hidden>
-            <label for="brightness">Jasność ekranu</label><output for="brightness">—</output>
-            <input id="brightness" type="range" disabled>
-          </div>
           <dl class="metrics">
-          <div><dt>Bateria</dt><dd id="battery">—</dd></div>
-          <div><dt>Tryb</dt><dd id="mode">—</dd></div>
-          <div><dt>Postawa</dt><dd id="posture">—</dd></div>
-          <div><dt>Firmware</dt><dd id="firmware">—</dd></div>
-          <div><dt>Głośność</dt><dd id="volume">—</dd></div>
-        </dl>
-      </section>
-
-      <section class="card actions-card" aria-labelledby="actions-heading">
-        <div class="card-header"><h2 id="actions-heading">Akcje i pokazy</h2></div>
-        <div class="card-body">
-          <div class="button-row" id="presets" role="group" aria-label="Gotowe akcje"></div>
-          <fieldset id="pose-controls" class="pose-controls" hidden disabled>
-            <legend>Głowa i uszy</legend>
-            <div class="pose-axis">
-              <label for="pose-head">Pozycja głowy</label><output for="pose-head"></output>
-              <input id="pose-head" data-pose-axis="head" type="range">
-            </div>
-            <div class="pose-axis">
-              <label for="pose-left-ear">Lewe ucho</label><output for="pose-left-ear"></output>
-              <input id="pose-left-ear" data-pose-axis="left-ear" type="range">
-            </div>
-            <div class="pose-axis">
-              <label for="pose-right-ear">Prawe ucho</label><output for="pose-right-ear"></output>
-              <input id="pose-right-ear" data-pose-axis="right-ear" type="range">
-            </div>
-          </fieldset>
-          <form id="display-form" class="action-form" hidden>
-            <label for="display-file">Obraz lub film na ekran Loony</label>
-            <input id="display-file" type="file" accept=".jpg,.jpeg,.mp4,image/jpeg,video/mp4" disabled>
-            <div class="button-row">
-              <button type="submit" class="button" id="display-send" disabled>Wyświetl na Loonie</button>
-            </div>
-            <span class="secondary" id="display-status" role="status"></span>
-          </form>
-          <form id="dance-form" class="action-form">
-            <label for="show-number">Pokaz talentów</label>
-            <div class="button-row">
-              <select id="show-number" aria-label="Wariant pokazu talentów" disabled></select>
-              <button type="submit" class="button" id="show-start" disabled>Rozpocznij pokaz</button>
-            </div>
-            <span class="secondary" id="show-help">Po kliknięciu panel połączy się z Looną i poczeka na potwierdzenie trybu pokazu.</span>
-          </form>
-        </div>
-      </section>
-
-      <section class="card journal-card" aria-labelledby="journal-heading">
-        <div class="card-header">
-          <h2 id="journal-heading">Dziennik prób</h2>
-          <button type="button" class="button quiet" id="download" disabled>Pobierz JSON</button>
-        </div>
-        <div class="journal-body">
-          <div>
-            <p class="secondary" id="journal-empty">Tutaj pojawią się polecenia i odpowiedzi robota.</p>
-            <ol id="journal"></ol>
+            <div><dt>Bateria</dt><dd id="battery">—</dd></div>
+            <div><dt>Tryb</dt><dd id="mode">—</dd></div>
+            <div><dt>Postawa</dt><dd id="posture">—</dd></div>
+            <div><dt>Firmware</dt><dd id="firmware">—</dd></div>
+            <div><dt>Głośność</dt><dd id="volume">—</dd></div>
+          </dl>
+        </section>
+        <section class="card quick-actions-card" aria-labelledby="quick-actions-heading">
+          <div class="card-header"><h2 id="quick-actions-heading">Gotowe akcje</h2></div>
+          <div class="card-body">
+            <div class="button-row" id="presets" role="group" aria-label="Gotowe akcje"></div>
           </div>
-          <form id="note-form">
-            <label for="note">Twoja obserwacja</label>
-            <textarea id="note" rows="2" maxlength="280" placeholder="Co zrobiła Loona?"></textarea>
-            <button type="submit" class="button" id="save-note" disabled>Zapisz</button>
+        </section>
+      </div>
+      <div class="column pilot-right">
+        <section class="card controls-card" aria-labelledby="control-heading">
+          <div class="card-header">
+            <h2 id="control-heading">Sterowanie</h2>
+            <span class="secondary" id="drive-state">Stan kół nieznany</span>
+          </div>
+          <div class="card-body">
+            <div class="drive-pad" role="group" aria-label="Kierunki jazdy">
+              <button type="button" class="direction forward" data-direction="forward" disabled><span aria-hidden="true">↑</span>Przód</button>
+              <button type="button" class="direction left" data-direction="left" disabled><span aria-hidden="true">←</span>Lewo</button>
+              <button type="button" class="stop" id="stop" aria-keyshortcuts="Escape" disabled>
+                <span class="stop-mark" aria-hidden="true"></span><strong>STOP</strong><small>Esc</small>
+              </button>
+              <button type="button" class="direction right" data-direction="right" disabled><span aria-hidden="true">→</span>Prawo</button>
+              <button type="button" class="direction backward" data-direction="backward" disabled><span aria-hidden="true">↓</span>Tył</button>
+            </div>
+            <label class="ready">
+              <input id="operator-ready" type="checkbox">
+              <span>Loona stoi na podłodze i ma wokół wolne miejsce.</span>
+            </label>
+            <button type="button" class="button wide" id="stand" hidden disabled>Wstań</button>
+          </div>
+        </section>
+        <section class="card pose-card" aria-labelledby="pose-heading">
+          <div class="card-header"><h2 id="pose-heading">Głowa, uszy i ekran</h2></div>
+          <div class="card-body">
+            <fieldset id="pose-controls" class="pose-controls" hidden disabled>
+              <legend class="sr-only">Głowa i uszy</legend>
+              <div class="pose-axis">
+                <label for="pose-head">Pozycja głowy</label><output for="pose-head"></output>
+                <input id="pose-head" data-pose-axis="head" type="range">
+              </div>
+              <div class="pose-axis">
+                <label for="pose-left-ear">Lewe ucho</label><output for="pose-left-ear"></output>
+                <input id="pose-left-ear" data-pose-axis="left-ear" type="range">
+              </div>
+              <div class="pose-axis">
+                <label for="pose-right-ear">Prawe ucho</label><output for="pose-right-ear"></output>
+                <input id="pose-right-ear" data-pose-axis="right-ear" type="range">
+              </div>
+            </fieldset>
+            <div class="brightness-control" id="brightness-control" hidden>
+              <label for="brightness">Jasność ekranu</label><output for="brightness">—</output>
+              <input id="brightness" type="range" disabled>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="dashboard" id="settings-view" role="tabpanel" aria-labelledby="settings-tab" hidden>
+      <div class="column settings-left">
+        <section class="card settings-card" aria-labelledby="settings-heading">
+          <div class="card-header">
+            <h2 id="settings-heading">Prywatność i funkcje AI</h2>
+            <button type="button" class="button" id="settings-refresh" disabled>Odczytaj</button>
+          </div>
+          <div class="card-body">
+            <p class="secondary" id="settings-status" role="status">Oczekiwanie na ustawienia Loony.</p>
+            <div class="settings-groups" id="settings-groups" hidden></div>
+
+            <p class="secondary" id="settings-hint" hidden>Zmiany prywatności wymagają zatrzymanej Loony.</p>
+          </div>
+        </section>
+        <section class="card journal-card" aria-labelledby="journal-heading">
+          <div class="card-header">
+            <h2 id="journal-heading">Dziennik prób</h2>
+            <button type="button" class="button quiet" id="download" disabled>Pobierz JSON</button>
+          </div>
+          <div class="journal-body">
+            <div>
+              <p class="secondary" id="journal-empty">Tutaj pojawią się polecenia i odpowiedzi robota.</p>
+              <ol id="journal"></ol>
+              <button type="button" class="button quiet" id="journal-toggle" aria-expanded="false" aria-controls="journal" hidden>Pokaż wszystkie</button>
+            </div>
+            <form id="note-form">
+              <label for="note">Twoja obserwacja</label>
+              <textarea id="note" rows="2" maxlength="280" placeholder="Co zrobiła Loona?"></textarea>
+              <button type="submit" class="button" id="save-note" disabled>Zapisz</button>
+            </form>
+          </div>
+        </section>
+      </div>
+      <div class="column settings-right">
+        <details class="card setup-card" id="setup-card" hidden>
+          <summary>Konfiguracja Loony</summary>
+          <form id="setup-form" class="card-body">
+            <label for="setup-host">Adres Loony</label>
+            <div class="button-row">
+              <input id="setup-host" autocomplete="off" maxlength="253" required>
+              <button type="button" class="button" id="inspect-device">Sprawdź urządzenie</button>
+            </div>
+            <code id="setup-fingerprint" hidden></code>
+            <label class="setup-check"><input id="trust-device" type="checkbox" required> Potwierdzam, że to moja Loona</label>
+            <label for="setup-account">Konto Hello Loona</label>
+            <select id="setup-account">
+              <option value="saved">Użyj istniejącego profilu</option>
+              <option value="new">Zaloguj się do konta</option>
+            </select>
+            <div class="setup-credentials" id="setup-credentials" hidden>
+              <label for="setup-region">Region konta</label>
+              <select id="setup-region"><option>EU</option><option>US</option><option>JP</option><option>CN</option></select>
+              <label for="setup-email">E-mail</label>
+              <input type="email" id="setup-email" autocomplete="off" maxlength="254">
+              <label for="setup-password">Hasło</label>
+              <input type="password" id="setup-password" autocomplete="off" maxlength="512">
+            </div>
+            <label class="setup-check"><input id="remember-setup" type="checkbox"> Zapisz profil, adres i odcisk na tym komputerze</label>
+            <p class="secondary">Bez zapisu konfiguracja działa do zamknięcia usługi. Hasło jest używane jednorazowo do logowania w KEYi.</p>
+            <button type="submit" class="button accent" id="apply-setup" disabled>Sprawdź konto i połącz</button>
+            <p id="setup-result" role="status"></p>
           </form>
-        </div>
-      </section>
+        </details>
+        <section class="card charging-card" aria-labelledby="charging-heading">
+          <div class="card-header">
+            <h2 id="charging-heading">Autonomia i ładowanie</h2>
+            <button type="button" class="button" id="charging-refresh" disabled>Odczytaj</button>
+          </div>
+          <div class="card-body">
+            <div id="charging-cycle" hidden>
+              <p class="secondary">Po rozpoczęciu powiedz „Hello Loona, go to charging” lub poczekaj na automatyczne dokowanie.</p>
+              <p class="secondary" id="charging-status" role="status"></p>
+              <button type="button" class="button" id="charging-start" disabled>Rozpocznij cykl ładowania</button>
+              <button type="button" class="button" id="charging-cancel" hidden>Przerwij i odzyskaj sesję</button>
+            </div>
+            <div class="settings-groups" id="charging-settings" hidden></div>
+            <p class="secondary" id="charging-hint" hidden>Zmiany ładowania wymagają zatrzymanej Loony. Godziny dotyczą okresu ciszy.</p>
+          </div>
+        </section>
+        <section class="card extras-card" aria-labelledby="extras-heading">
+          <div class="card-header"><h2 id="extras-heading">Ekran i pokazy</h2></div>
+          <div class="card-body">
+            <form id="display-form" class="action-form" hidden>
+              <label for="display-file">Obraz lub film na ekran Loony</label>
+              <input id="display-file" type="file" accept=".jpg,.jpeg,.mp4,image/jpeg,video/mp4" disabled>
+              <div class="button-row">
+                <button type="submit" class="button" id="display-send" disabled>Wyświetl na Loonie</button>
+              </div>
+              <span class="secondary" id="display-status" role="status"></span>
+            </form>
+            <form id="dance-form" class="action-form">
+              <label for="show-number">Pokaz talentów</label>
+              <div class="button-row">
+                <select id="show-number" aria-label="Wariant pokazu talentów" disabled></select>
+                <button type="submit" class="button" id="show-start" disabled>Rozpocznij pokaz</button>
+              </div>
+              <span class="secondary" id="show-help">Po kliknięciu panel połączy się z Looną i poczeka na potwierdzenie trybu pokazu.</span>
+            </form>
+          </div>
+        </section>
+      </div>
     </div>
   </main>
 </body>

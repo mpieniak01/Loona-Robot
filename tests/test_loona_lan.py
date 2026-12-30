@@ -309,6 +309,54 @@ class LanTest(unittest.TestCase):
         self.assertEqual(pilot.status()["readings"]["brightness"], 46)
         self.assertEqual(pilot.operation(operation["id"])["state"], "confirmed")
 
+    def test_privacy_switch_requires_fresh_readback_and_never_uses_drive_frames(self):
+        p = self.protocol
+        robot = self.authenticated_reader()
+        pilot = self.pilot()
+        robot.mode, robot.posture = 1000, 50000
+        pilot.phase, pilot.mode, pilot.posture = "active", robot.mode, robot.posture
+        pilot.drive_state = "stop_sent"
+        selector = p.int32(p.SYSTEM_SETTING_GET_INFO)
+        before = p.Frame(p.SYSTEM_SETTING, selector + b'{"camera":1,"microphone":0,"face":["private"],"unknown":true}')
+        robot._record_telemetry(before)
+        pilot.update_readings(robot)
+        self.assertEqual(pilot.status()["readings"]["settings"], {"camera": True, "microphone": False})
+        with self.assertRaises(ValueError):
+            pilot.submit("privacy", {"key": "is_auto_drive_out", "enabled": True})
+        operation = pilot.submit("privacy", {"key": "microphone", "enabled": True})
+        now = 0.0
+        received = False
+
+        def receive(matches, delay):
+            nonlocal now, received
+            now += delay
+            if received:
+                self.assertEqual(self.drive_frames(), [])
+                pilot.submit("close", {})
+            else:
+                self.assertEqual(pilot.operation(operation["id"])["state"], "sent")
+                for frame in (
+                    p.Frame(p.SYSTEM_SETTING, p.ints32(p.SYSTEM_SETTING_PRIVACY, 0)),
+                    before,
+                ):
+                    robot._record_telemetry(frame)
+                    matches(frame)
+                    self.assertEqual(pilot.operation(operation["id"])["state"], "sent")
+                after = p.Frame(p.SYSTEM_SETTING, selector + b'{"camera":1,"microphone":1}')
+                robot._record_telemetry(after)
+                matches(after)
+                received = True
+
+        with (patch.object(self.panel.time, "monotonic", lambda: now),
+              patch.object(robot, "receive_until", side_effect=receive)):
+            pilot.drive_session(robot)
+        self.assertEqual([frame.body for frame in self.commands if frame.command == p.SYSTEM_SETTING], [
+            p.int32(p.SYSTEM_SETTING_PRIVACY) + b'{"microphone":1}',
+            selector,
+        ])
+        self.assertEqual(pilot.status()["readings"]["settings"]["microphone"], True)
+        self.assertEqual(pilot.operation(operation["id"])["state"], "confirmed")
+
     def test_panel_turns_follow_left_joystick_and_can_be_stopped_early(self):
         p = self.protocol
         for action, samples, interrupt in (
