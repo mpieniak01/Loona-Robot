@@ -42,6 +42,15 @@ class Brightness(Input):
     level: int
 
 
+class PrivacySetting(Input):
+    key: Literal["camera", "microphone", "voice_interaction", "ai_draw"]
+    enabled: bool
+
+
+class RechargeSettings(Input):
+    settings: dict[str, bool | int]
+
+
 class BlocklyEarLights(Input):
     enabled: bool
 
@@ -147,6 +156,7 @@ class Readings(BaseModel):
     time: datetime
     age_seconds: float
     battery_age_seconds: float | None = Field(default=None, ge=0)
+    settings: dict[str, bool | int | str] | None = None
 
 
 class MediaStatus(BaseModel):
@@ -166,7 +176,18 @@ class EventPage(BaseModel):
     next_after: int
 
 
+class ChargeCycleStatus(BaseModel):
+    id: str
+    phase: Literal["releasing", "waiting_for_dock", "charging", "recovering", "completed", "cancelled", "failed"]
+    target_battery: int
+    battery: int | None
+    mode: int | None
+    detail: str
+    session_operation: str | None
+
+
 class Status(BaseModel):
+    charge_cycle: ChargeCycleStatus | None = None
     movement_token: str | None = None
     phase: Phase
     mode: int | None
@@ -209,6 +230,10 @@ class Capabilities(BaseModel):
     brightness: BrightnessRange
     shows: list[ShowNumber]
     blockly_display: bool = False
+    privacy_switches: list[str] = Field(default_factory=list)
+    charging_cycle: bool = True
+    recharge_settings: list[str] = Field(default_factory=list)
+    recharge_limits: dict[str, BrightnessRange] = Field(default_factory=dict)
     media: MediaCapabilities
 
 

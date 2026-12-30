@@ -159,6 +159,7 @@ class ApiContractTest(unittest.TestCase):
             "/movements": ("post",),
             "/actions": ("post",),
             "/brightness": ("post",),
+            "/settings/privacy": ("post",),
             "/blockly/display": ("post",),
             "/pose": ("post",),
             "/shows": ("post",),
@@ -182,6 +183,7 @@ class ApiContractTest(unittest.TestCase):
         self.assertEqual(capabilities["pose"]["head"], {"min": 100, "max": 1300, "home": 400})
         self.assertEqual(capabilities["brightness"], {"min": 10, "max": 100})
         self.assertTrue(capabilities["blockly_display"])
+        self.assertEqual(set(capabilities["privacy_switches"]), {"camera", "microphone", "voice_interaction", "ai_draw"})
         self.assertEqual(capabilities["shows"], [101, 201, 301, 401])
         self.assertEqual(capabilities["media"], {"video": True, "listen": True, "talk": True})
         self.assertEqual(self.pilot.calls, [])
@@ -217,6 +219,7 @@ class ApiContractTest(unittest.TestCase):
             ("POST", "/actions", {"action": "lower-head", "operator_ready": True}, "lower-head"),
             ("POST", "/pose", {"axis": "left-ear", "position": 1500, "operator_ready": True}, "pose"),
             ("POST", "/brightness", {"level": 46}, "brightness"),
+            ("POST", "/settings/privacy", {"key": "camera", "enabled": True}, "privacy"),
             ("POST", "/stop", None, "stop"),
             ("DELETE", "/pilot", None, "close"),
         )

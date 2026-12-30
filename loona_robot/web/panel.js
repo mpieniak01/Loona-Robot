@@ -23,6 +23,27 @@ theme.addEventListener("change", () => {
   try { localStorage.setItem("loona.theme", choice); } catch {}
 });
 
+const tabs = [byId("pilot-tab"), byId("settings-tab")];
+function selectTab(selected, focus = false) {
+  for (const tab of tabs) {
+    const active = tab === selected;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    byId(tab.getAttribute("aria-controls")).hidden = !active;
+  }
+  if (focus) selected.focus();
+}
+for (const tab of tabs) {
+  tab.onclick = () => selectTab(tab);
+  tab.addEventListener("keydown", event => {
+    const targets = {ArrowLeft: tabs[1 - tabs.indexOf(tab)], ArrowRight: tabs[1 - tabs.indexOf(tab)], Home: tabs[0], End: tabs[1]};
+    if (!targets[event.key]) return;
+    event.preventDefault();
+    selectTab(targets[event.key], true);
+  });
+}
+byId("charge-overview").onclick = () => selectTab(tabs[1], true);
+
 const ready = byId("operator-ready");
 const poseControls = byId("pose-controls");
 const brightness = byId("brightness");
@@ -53,6 +74,7 @@ let connected = false;
 let statusChecked = false;
 let statusRequest;
 let journalKey = "";
+let journalExpanded = false;
 let wantsMediaUntil = 0;
 let ownedMediaId;
 let mountedMediaId;
@@ -116,6 +138,173 @@ function renderTelemetry() {
   writeText(byId("sample-time"), time === "—" ? tr("Czeka na odczyt") : `${fresh ? tr("Aktualny") : tr("Ostatni")} · ${time}`);
 }
 
+const settingsGroups = [
+  ["Prywatność", {
+    camera: "Kamera", microphone: "Mikrofon", voice_interaction: "Interakcja głosowa producenta",
+    ai_draw: "Rysowanie AI",
+  }],
+  ["Funkcje AI i interakcja", {
+    ai_chat: "Czat AI", image_text: "Rozpoznawanie obrazu", image_text_chat: "Rozmowa o obrazie",
+    auto_gpt: "Automatyczne GPT", listen_actively: "Aktywne słuchanie",
+    face_recognition: "Rozpoznawanie twarzy", voice: "Głos",
+  }],
+  ["Autonomia i ładowanie", {
+    is_auto_recharge: "Automatyczne ładowanie", is_no_inter_auto_recharge: "Ładowanie przy braku interakcji",
+    is_auto_drive_out: "Automatyczne opuszczanie stacji", is_hello_auto_drive_out: "Wyjazd po przywitaniu",
+    recharge_battery: "Próg baterii do ładowania", recharge_minutes: "Czas do ładowania (min)",
+    recharge_priority: "Priorytet ładowania", auto_exit_charge_max_battery: "Próg baterii do automatycznego wyjazdu",
+    hello_exit_charge_max_battery: "Próg wyjazdu po przywitaniu", not_disturb_start_time: "Nie przeszkadzać od",
+    not_disturb_end_time: "Nie przeszkadzać do", recharge_failed_twice_paths: "Trasy z dwoma nieudanymi próbami ładowania",
+  }],
+];
+const settingsRows = new Map();
+for (const [heading, labels] of settingsGroups) {
+  const group = document.createElement("section");
+  group.className = "settings-group";
+  const title = document.createElement("h3");
+  title.textContent = tr(heading);
+  const list = document.createElement("dl");
+  for (const [key, label] of Object.entries(labels)) {
+    const row = document.createElement("div");
+    const term = document.createElement("dt");
+    term.textContent = tr(label);
+    const value = document.createElement("dd");
+    const text = document.createElement("span");
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "setting-switch";
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", tr(label));
+    toggle.hidden = toggle.disabled = true;
+    toggle.onclick = () => {
+      if (toggle.disabled) return;
+      const enabled = state.readings.settings[key];
+      if (!capabilities?.recharge_settings?.includes(key) && enabled && !window.confirm(tr("Wyłączyć funkcję? Może to ograniczyć podgląd, komunikację lub rozpoznawanie otoczenia przez Loonę."))) return;
+      if (capabilities?.recharge_settings?.includes(key)) void setRecharge(key, !enabled);
+      else void setPrivacy(key, !enabled);
+    };
+    const input = document.createElement(key === "recharge_priority" ? "select" : "input");
+    if (input.tagName === "SELECT") input.append(new Option(tr("Zabawa"), "0"), new Option(tr("Ładowanie"), "1"));
+    else input.type = key.startsWith("not_disturb_") ? "time" : "number";
+    input.setAttribute("aria-label", tr(label));
+    input.hidden = true;
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "button";
+    save.textContent = tr("Zapisz");
+    save.hidden = true;
+    save.onclick = () => {
+      if (save.disabled || !input.reportValidity() || !input.value) return;
+      const parts = input.value.split(":").map(Number);
+      void setRecharge(key, input.type === "time" ? parts[0] * 3600 + parts[1] * 60 : Number(input.value));
+    };
+    const updateSave = () => {
+      save.disabled = input.disabled || !input.value || !input.checkValidity() || input.value === input.dataset.confirmedValue;
+    };
+    input.addEventListener("input", updateSave);
+    input.addEventListener("change", updateSave);
+    value.append(text, toggle, input, save);
+    row.append(term, value);
+    list.append(row);
+    settingsRows.set(key, {text, toggle, input, save});
+  }
+  if (heading === "Autonomia i ładowanie") {
+    group.append(list);
+    byId("charging-settings").append(group);
+  } else {
+    group.append(title, list);
+    byId("settings-groups").append(group);
+  }
+}
+
+function renderSettings(actualPilot, busy) {
+  const supported = Array.isArray(capabilities?.privacy_switches) && capabilities.privacy_switches.length > 0;
+  const rechargeSupported = Array.isArray(capabilities?.recharge_settings) && capabilities.recharge_settings.length > 0;
+  const settings = state?.readings?.settings;
+  const stopped = actualPilot && state.drive_state === "stop_sent";
+  const cycle = state?.charge_cycle;
+  const chargingActive = cycle && ["releasing", "waiting_for_dock", "charging", "recovering"].includes(cycle.phase);
+  byId("charging-cycle").hidden = !capabilities?.charging_cycle;
+  byId("charging-start").hidden = !!chargingActive;
+  byId("charging-start").disabled = !stopped || !!busy || !!state?.media || !!state?.media_stopping || settings?.is_auto_drive_out !== true;
+  byId("charging-cancel").hidden = !chargingActive;
+  byId("charging-cancel").disabled = !connected || waiting.has("charge");
+  writeText(byId("charging-status"), cycle ? robotText(cycle.detail) + (cycle.battery == null ? "" : ` · ${tr("Ostatnio potwierdzona bateria")}: ${cycle.battery}% / ${cycle.target_battery}%`) : "");
+  byId("settings-groups").hidden = !supported;
+  byId("settings-hint").hidden = !supported;
+  byId("settings-refresh").disabled = !supported || !stopped || !!busy;
+  byId("charging-settings").hidden = !rechargeSupported;
+  byId("charging-hint").hidden = !rechargeSupported;
+  byId("charging-refresh").disabled = !rechargeSupported || !stopped || !!busy;
+  writeText(byId("settings-status"), !capabilities ? tr("Oczekiwanie na ustawienia Loony.") :
+    !supported ? tr("Odczyt ustawień wymaga zaktualizowanego API.") :
+    !settings ? tr("Brak danych z urządzenia.") :
+    !connected || !actualPilot ? tr("Ostatni odczyt ustawień.") :
+    waiting.has("privacy") ? tr("Oczekiwanie na potwierdzenie Loony…") : "");
+  for (const [key, {text, toggle, input, save}] of settingsRows) {
+    const value = settings?.[key];
+    const recharge = Array.isArray(capabilities?.recharge_settings) && capabilities.recharge_settings.includes(key);
+    const editable = (capabilities?.privacy_switches?.includes(key) || recharge) && typeof value === "boolean";
+    const limits = capabilities?.recharge_limits?.[key];
+    const numeric = recharge && limits && (typeof value === "number" || typeof value === "string" && /^\d+$/.test(value));
+    input.hidden = save.hidden = !numeric;
+    input.disabled = !numeric || !stopped || !!busy;
+    if (numeric && input.dataset.source !== String(value)) {
+      input.dataset.source = String(value);
+      if (input.tagName === "INPUT") {
+        input.min = input.type === "number" ? limits.min : "00:00";
+        input.max = input.type === "number" ? limits.max : "23:59";
+      }
+      input.value = input.type === "time" ? `${String(Math.floor(Number(value) / 3600) % 24).padStart(2,"0")}:${String(Math.floor(Number(value) / 60) % 60).padStart(2,"0")}` : String(value);
+      input.dataset.confirmedValue = input.value;
+    }
+    save.disabled = input.disabled || !input.value || !input.checkValidity() || input.value === input.dataset.confirmedValue;
+    const label = typeof value === "boolean" ? tr(value ? "Wł." : "Wył.") : String(value ?? "—");
+    text.hidden = numeric;
+    toggle.hidden = !editable;
+    toggle.disabled = !editable || !stopped || !!busy;
+    writeText(text, label);
+    if (editable) {
+      toggle.setAttribute("aria-checked", String(value));
+
+    }
+  }
+}
+
+async function setRecharge(key, value) {
+  await setPrivacy(key, value, true);
+}
+
+async function setPrivacy(key, enabled, recharge = false) {
+  if (waiting.has("privacy")) return;
+  waiting.add("privacy");
+  feedback("");
+  render();
+  try {
+    let operation = await request(recharge ? "/settings/recharge" : "/settings/privacy", "POST", recharge ? {settings: {[key]: enabled}} : {key, enabled});
+    const deadline = Date.now() + 8000;
+    while (["queued", "sent"].includes(operation?.state) && Date.now() < deadline) {
+      await delay(350);
+      operation = await request("/operations/" + encodeURIComponent(operation.id));
+    }
+    if (statusRequest) await statusRequest;
+    await loadStatus();
+    if (operation?.state !== "confirmed") {
+      const detail = ["failed", "cancelled"].includes(operation?.state) && robotText(operation.detail);
+      throw new Error(detail || tr("Nie udało się potwierdzić polecenia."));
+    }
+    feedback(recharge ? tr("Loona potwierdziła ustawienia ładowania.") : tr("Loona potwierdziła ustawienie prywatności."), "info");
+  } catch (error) {
+    feedback(error.message || tr("Nie udało się potwierdzić polecenia."));
+  } finally {
+    waiting.delete("privacy");
+    render();
+  }
+}
+
+byId("settings-refresh").onclick = () => execute("refresh", () => request("/status/refresh", "POST"));
+byId("charging-refresh").onclick = byId("settings-refresh").onclick;
+
 function renderMedia(pilotReady) {
   const media = connected ? state?.media : null;
   if (media && !ownedMediaId && wantsMediaUntil > Date.now()) {
@@ -158,11 +347,15 @@ function renderJournal() {
   const events = state?.events || [];
   byId("download").disabled = events.length === 0;
   byId("save-note").disabled = !connected || !note.value.trim() || waiting.has("note");
-  const key = events.map(event => event.id).join(",");
+  const key = journalExpanded + ":" + events.map(event => event.id).join(",");
+  const toggle = byId("journal-toggle");
+  toggle.hidden = events.length <= 8;
+  toggle.setAttribute("aria-expanded", String(journalExpanded));
+  writeText(toggle, tr(journalExpanded ? "Pokaż ostatnie" : "Pokaż wszystkie"));
   if (key === journalKey) return;
   journalKey = key;
   byId("journal-empty").hidden = !!events.length;
-  const items = events.slice(-30).reverse().map(event => {
+  const items = (journalExpanded ? events.slice() : events.slice(-8)).reverse().map(event => {
     const item = document.createElement("li");
     const time = document.createElement("time");
     time.dateTime = event.time;
@@ -175,25 +368,38 @@ function renderJournal() {
   byId("journal").replaceChildren(...items);
 }
 
+byId("journal-toggle").onclick = () => {
+  journalExpanded = !journalExpanded;
+  renderJournal();
+};
+
 function render() {
   const phase = state?.phase;
   const active = connected && phase === "active";
   const idle = connected && phase === "idle";
-  const actualPilot = active && state.mode === 1000;
+  const chargeActive = state?.charge_cycle && ["releasing", "waiting_for_dock", "charging", "recovering"].includes(state.charge_cycle.phase);
+  const actualPilot = active && state.mode === 1000 && !chargeActive;
   const busy = waiting.has("session") || waiting.has("command") || waiting.has("refresh") ||
-    waiting.has("stop") || !!displayRun || state?.busy;
+    waiting.has("stop") || waiting.has("privacy") || waiting.has("charge") || !!displayRun || state?.busy;
   const checked = ready.checked;
   const folded = state?.posture === 40000;
   const session = byId("session");
   const connection = byId("session-status");
   writeText(connection, connected ? phaseLabel[phase] ?? tr("Odczyt stanu") :
     statusChecked ? tr("Brak łączności z panelem") : tr("Łączenie z panelem"));
-  connection.dataset.tone = !connected ? "error" : active ? "active" : idle ? "" : "working";
+  connection.dataset.tone = !connected ? "error" : chargeActive ? "working" : active ? "active" : idle ? "" : "working";
+  const chargeOverview = byId("charge-overview");
+  chargeOverview.hidden = !connected || !chargeActive;
+  if (chargeActive) {
+    const cycle = state.charge_cycle;
+    writeText(chargeOverview, tr("Ładowanie") + (cycle.battery == null ? "" : " · " + cycle.battery + "% / " + cycle.target_battery + "%"));
+  }
   writeText(session, phase && phase !== "idle" && phase !== "reading" ? tr("Zamknij sesję") : tr("Otwórz sesję"));
   const needsSetup = standaloneSetup ? configuration?.configured === false : !configuration?.configured;
-  session.disabled = !connected || needsSetup || phase === "reading" || waiting.has("session");
-  byId("read-state").disabled = needsSetup || !(idle || active) || !!busy;
-  byId("stop").disabled = !phase || phase === "idle" || phase === "reading" || waiting.has("stop");
+  session.disabled = !connected || !!chargeActive || needsSetup || phase === "reading" || waiting.has("session");
+  byId("read-state").disabled = needsSetup || !!chargeActive || !(idle || active) || !!busy;
+  byId("stop").disabled = !connected || (!chargeActive && (!phase || phase === "idle" || phase === "reading")) || waiting.has("stop");
+  byId("stop-global").disabled = byId("stop").disabled;
   writeText(byId("drive-state"), !connected || phase !== "active" ? tr("Stan kół nieznany") :
     ({ moving: tr("Polecenie jazdy wysłane"), stop_sent: tr("STOP wysłany") })[state.drive_state] ??
     tr("Stan kół nieznany"));
@@ -236,6 +442,7 @@ function render() {
   byId("show-start").disabled = needsSetup || !idle || !!busy || !capabilities?.shows?.length;
   writeText(byId("show-help"), active ? tr("Zamknij sesję pilota przed pokazem.") : tr("Po kliknięciu panel połączy się z Looną i poczeka na potwierdzenie trybu pokazu."));
   renderTelemetry();
+  renderSettings(actualPilot, busy);
   renderMedia(actualPilot && (!busy || !!state?.media));
   renderJournal();
 }
@@ -336,6 +543,13 @@ async function execute(key, operation) {
     render();
   }
 }
+
+byId("charging-start").onclick = () => {
+  if (window.confirm(tr("Loona zostanie zwolniona do autonomicznego dokowania. Potwierdź wolny przejazd, gotową stację i nadzór nad robotem."))) {
+    void execute("charge", () => request("/charging/start", "POST", {operator_ready: true}));
+  }
+};
+byId("charging-cancel").onclick = () => void execute("charge", () => request("/charging/cancel", "POST"));
 
 async function openMedia() {
   wantsMediaUntil = Date.now() + 18000;
@@ -473,6 +687,8 @@ function restartMedia() {
     throw new Error(tr("Podgląd jest jeszcze zamykany. Spróbuj ponownie za chwilę."));
   });
 }
+
+byId("stop-global").onclick = stop;
 
 function stop() {
   if (!byId("stop").disabled) execute("stop", () => request("/stop", "POST"));
@@ -629,7 +845,10 @@ async function loadSetup({refresh = false} = {}) {
     return;
   }
   setupCard.hidden = false;
-  if (!refresh && !configuration.configured) setupCard.open = true;
+  if (!refresh && !configuration.configured) {
+    setupCard.open = true;
+    selectTab(tabs[1]);
+  }
   if (!refresh && !hostField.value) hostField.value = configuration.host || "";
   const saved = accountField.querySelector('[value="saved"]');
   saved.disabled = !configuration.saved_account;

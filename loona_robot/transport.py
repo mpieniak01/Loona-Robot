@@ -12,6 +12,7 @@ import threading
 import time
 
 from loona_robot import protocol as protocol
+from loona_robot.settings import PRIVACY_SWITCHES, system_settings_values
 from loona_robot.setup import device_addresses, valid_profile
 from loona_robot.telemetry import HEARTBEAT_INTERVAL, PORT, VERSION, prepare_tls
 
@@ -66,6 +67,7 @@ class Reader:
         self.authenticated = False
         self.next_heartbeat = 0.0
         self.battery = self.mode = self.posture = self.firmware = self.volume = self.brightness = None
+        self.settings = None
 
     def _ssl_context(self):
         if not self.tls:
@@ -83,6 +85,7 @@ class Reader:
             raise ValueError("Odcisk urządzenia nie zgadza się z lokalną konfiguracją.")
 
         self.battery = self.mode = self.posture = self.firmware = self.volume = self.brightness = None
+        self.settings = None
         self._decoder = protocol.FrameDecoder()
         self._stream = stream
         self.pulse()
@@ -120,6 +123,9 @@ class Reader:
         elif command == protocol.SYSTEM_SETTING:
             for key, value in system_info_values(frame).items():
                 setattr(self, key, value)
+            settings = system_settings_values(frame)
+            if settings is not None:
+                self.settings = settings
 
     def receive_until(self, matches, timeout):
         if self._stream is None:
@@ -209,6 +215,16 @@ class Reader:
 
     def set_brightness(self, level):
         self.send(protocol.SYSTEM_SETTING, struct.pack("<ih", protocol.SYSTEM_SETTING_BRIGHTNESS, level))
+
+    def set_privacy(self, key, enabled):
+        if key not in PRIVACY_SWITCHES or type(enabled) is not bool:
+            raise ValueError("Nieobsługiwane ustawienie prywatności.")
+        body = json.dumps({key: int(enabled)}, separators=(",", ":")).encode("utf-8")
+        self.send(protocol.SYSTEM_SETTING, protocol.int32(protocol.SYSTEM_SETTING_PRIVACY) + body)
+
+    def set_recharge(self, settings):
+        payload = json.dumps({key: int(value) for key, value in settings.items()}, separators=(",", ":")).encode("utf-8")
+        self.send(protocol.SYSTEM_SETTING, protocol.int32(protocol.SYSTEM_SETTING_RECHARGE) + payload)
 
     def ask_mode(self, timeout=5.0):
         return self.send_and_wait(protocol.COMM_CURRENT_MODE, timeout=timeout)
